@@ -1,6 +1,4 @@
 import { useEffect, useRef, useState } from 'react'
-import posthog from 'posthog-js'
-import * as Sentry from '@sentry/react'
 
 import { FlashManager, StepCode, ErrorCode, DeviceType, getAgnosVersions } from '../utils/manager'
 import { useImageManager } from '../utils/image'
@@ -87,7 +85,7 @@ function DebugInfo({ error, step, selectedDevice, agnosVersion, serial, message,
     if (isLinux && !navigator.usb) sandboxHints.push('WebUSB unavailable - possibly sandboxed')
     const sandbox = sandboxHints.length ? sandboxHints.join(', ') : 'None detected'
 
-    return `## Bug Report - flash.comma.ai
+    return `## Bug Report - flash.bxb.gg (unofficial build of flash.comma.ai)
 
 **Device:** ${deviceName}
 **AGNOS:** ${agnosVersion || 'latest'}
@@ -126,7 +124,7 @@ ${consoleLogs.slice(-30).map(l => `[${l.time}] [${l.level}] ${l.message}`).join(
           Copy this debug info and paste it in{' '}
           <a href="https://discord.comma.ai" target="_blank" rel="noopener noreferrer" className="text-blue-500 hover:underline">Discord</a>
           {' '}or{' '}
-          <a href="https://github.com/commaai/flash/issues/new" target="_blank" rel="noopener noreferrer" className="text-blue-500 hover:underline">GitHub Issues</a>.
+          <a href="https://github.com/alanbixby/flash/issues/new" target="_blank" rel="noopener noreferrer" className="text-blue-500 hover:underline">GitHub Issues</a>.
         </p>
         {onClose && (
           <button
@@ -360,9 +358,13 @@ function LandingPage({ onStart }) {
     <div className="wizard-screen flex flex-col items-center justify-center h-full gap-8 p-8">
       <img src={comma} alt="comma" width={80} height={80} />
       <div className="text-center">
-        <h1 className="text-4xl font-bold mb-4">flash.comma.ai</h1>
+        <h1 className="text-4xl font-bold mb-4">flash.bxb.gg</h1>
         <p className="text-xl text-gray-600 max-w-md">
           Restore your comma device to a fresh factory state
+        </p>
+        <p className="mt-3 text-sm text-gray-500 max-w-md">
+          Unofficial build that can also flash older AGNOS versions. The official flasher is at{' '}
+          <a href="https://flash.comma.ai" target="_blank" rel="noopener noreferrer" className="text-blue-500 hover:underline">flash.comma.ai</a>.
         </p>
       </div>
       <button
@@ -661,7 +663,6 @@ export default function Flash() {
   const [selectedDevice, setSelectedDevice] = useState(null)
   const [agnosVersion, setAgnosVersion] = useState(null) // null = latest
   const [wizardScreen, setWizardScreen] = useState('landing') // 'landing', 'device', 'zadig', 'connect', 'unbind', 'webusb', 'flash'
-  const reportSentRef = useRef(false)
 
   const qdlManager = useRef(null)
   const imageManager = useImageManager()
@@ -700,46 +701,6 @@ export default function Flash() {
 
     return () => { stale = true }
   }, [])
-
-  // Helper to send a single pass/fail summary
-  function sendSessionSummary(result) {
-    if (reportSentRef.current) return
-    reportSentRef.current = true
-
-    const errorName = Object.keys(ErrorCode).find(k => ErrorCode[k] === error) || 'NONE'
-    const stepName = Object.keys(StepCode).find(k => StepCode[k] === step) || 'UNKNOWN'
-
-    // PostHog
-    posthog.capture('flash_session', {
-      result,
-      serial,
-      device_type: selectedDevice,
-      agnos_version: agnosVersion || 'latest',
-      error_code: errorName,
-      step: stepName,
-    })
-
-    // Sentry
-    Sentry.captureMessage('flash_session', {
-      level: result === 'pass' ? 'info' : 'error',
-      tags: { result, serial, device_type: selectedDevice, agnos_version: agnosVersion || 'latest', error_code: errorName, step: stepName },
-      extra: { console_tail: consoleLogs.slice(-200) },
-    })
-  }
-
-  // Send report on failure
-  useEffect(() => {
-    if (error !== ErrorCode.NONE && !reportSentRef.current) {
-      sendSessionSummary('fail')
-    }
-  }, [error])
-
-  // Send report on success
-  useEffect(() => {
-    if (step === StepCode.DONE && error === ErrorCode.NONE && !reportSentRef.current) {
-      sendSessionSummary('pass')
-    }
-  }, [step, error])
 
   // Transition to flash screen when connected
   useEffect(() => {
