@@ -3,7 +3,9 @@ import { usbClass } from '@commaai/qdl/usblib'
 
 import { getManifest } from './manifest'
 import config from '../config'
+import catalog from '../agnos-catalog.json'
 import { createSteps, withProgress } from './progress'
+import { compareVersions } from './version'
 
 // Fast mode for development - skips flashing system partition (the slowest)
 // Enable with ?fast=1 in URL
@@ -58,21 +60,48 @@ const PICKER_DEVICES = {
   [DeviceType.COMMA_4]: ['mici'],
 }
 
+// Every older AGNOS version that can be flashed, newest first: openpilot releases (config.js) plus the
+// nightly builds between them (agnos-catalog.json, kept current by scripts/update-agnos-catalog.mjs)
+const AGNOS_VERSIONS = [
+  ...config.agnosVersions.map((release) => ({ ...release, source: `openpilot ${release.openpilot}` })),
+  ...catalog.nightly
+    .filter((build) => !config.agnosVersions.some((release) => release.version === build.version))
+    .map((build) => ({ ...build, source: `nightly, ${monthYear(build.date)}`, nightly: true })),
+].sort((a, b) => compareVersions(b.version, a.version))
+
+/** @param {string} date YYYY-MM-DD */
+function monthYear(date) {
+  return new Date(date).toLocaleString('en', { month: 'short', year: 'numeric', timeZone: 'UTC' })
+}
+
 /**
- * Older AGNOS versions that can be flashed onto the device chosen in the device picker, newest first.
+ * Older AGNOS versions that can be flashed onto the device chosen in the device picker, newest first:
+ * openpilot releases and versions a tracked fork branch uses, plus every other nightly build if `all`.
  *
  * @param {string} deviceType one of {@link DeviceType}
- * @returns {{ version: string, label: string }[]}
+ * @param {boolean} [all] also list nightly builds that no tracked branch uses
+ * @returns {{ version: string, label: string, group: string|null }[]}
  */
-export function getAgnosVersions(deviceType) {
+export function getAgnosVersions(deviceType, all = false) {
   const devices = PICKER_DEVICES[deviceType] ?? []
-  return config.agnosVersions
-    .filter((release) => release.devices.some((device) => devices.includes(device)))
-    .map((release) => {
-      let label = `AGNOS ${release.version} (openpilot ${release.openpilot})`
-      // comma three and comma 3X share a picker option, but newer versions dropped comma three
-      if (deviceType === DeviceType.COMMA_3 && !release.devices.includes('tici')) label += ' – comma 3X only'
-      return { version: release.version, label }
+  return AGNOS_VERSIONS
+    .filter((entry) => entry.devices.some((device) => devices.includes(device)))
+    .flatMap((entry) => {
+      // Tracked branches on this version, by fork: "sunnypilot staging, dev"
+      const usedBy = new Map()
+      for (const branch of catalog.branches) {
+        if (branch.version !== entry.version) continue
+        if (!branch.devices.some((device) => devices.includes(device) && entry.devices.includes(device))) continue
+        usedBy.set(branch.fork, (usedBy.get(branch.fork) ?? new Set()).add(branch.name))
+      }
+      if (entry.nightly && !usedBy.size && !all) return []
+      const forks = [...usedBy].map(([fork, names]) => `${fork} ${[...names].join(', ')}`).join(' · ')
+      return [{
+        version: entry.version,
+        label: `${entry.version} (${entry.source})${forks ? ` · ${forks}` : ''}`,
+        // comma three and comma 3X share a picker option, but newer versions dropped comma three
+        group: deviceType === DeviceType.COMMA_3 ? (entry.devices.includes('tici') ? 'comma 3X and comma three' : 'comma 3X only') : null,
+      }]
     })
 }
 
@@ -85,8 +114,8 @@ export function getManifestUrl(deviceType, agnosVersion = null) {
   const device = DEVICE_NAMES[deviceType]
   if (!device) throw new Error(`Unknown device type ${deviceType}`)
   if (!agnosVersion) return config.manifests[`release_${device}`]
-  const release = config.agnosVersions.find((r) => r.version === agnosVersion)
-  return release?.devices.includes(device) ? release.manifest : null
+  const entry = AGNOS_VERSIONS.find((e) => e.version === agnosVersion)
+  return entry?.devices.includes(device) ? entry.manifest : null
 }
 
 /**

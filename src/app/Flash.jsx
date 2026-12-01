@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 
 import { FlashManager, StepCode, ErrorCode, DeviceType, getAgnosVersions } from '../utils/manager'
 import { useImageManager } from '../utils/image'
@@ -556,16 +556,36 @@ function WebUSBConnect({ onConnect }) {
   )
 }
 
+// <option>s for AGNOS versions, with each run of versions in the same group wrapped in an <optgroup>
+function AgnosVersionOptions({ versions }) {
+  const runs = []
+  for (const version of versions) {
+    if (runs.length && runs.at(-1).group === version.group) runs.at(-1).versions.push(version)
+    else runs.push({ group: version.group, versions: [version] })
+  }
+  return runs.map(({ group, versions }, i) => {
+    const options = versions.map(({ version, label }) => <option key={version} value={version}>{label}</option>)
+    return group ? <optgroup key={i} label={group}>{options}</optgroup> : <Fragment key={i}>{options}</Fragment>
+  })
+}
+
 // Device picker component
 function DevicePicker({ onSelect }) {
   const [selected, setSelected] = useState(null)
   const [agnosVersion, setAgnosVersion] = useState(null) // null = latest
-  const agnosVersions = selected ? getAgnosVersions(selected) : []
+  const [showAll, setShowAll] = useState(false) // also list nightly builds that no tracked fork uses
+  const agnosVersions = selected ? getAgnosVersions(selected, showAll) : []
+  const isListed = (deviceType, all) => getAgnosVersions(deviceType, all).some((v) => v.version === agnosVersion)
 
   const selectDevice = (deviceType) => {
     setSelected(deviceType)
     // Go back to the latest release if the chosen version isn't available for this device
-    if (!getAgnosVersions(deviceType).some((v) => v.version === agnosVersion)) setAgnosVersion(null)
+    if (!isListed(deviceType, showAll)) setAgnosVersion(null)
+  }
+
+  const toggleShowAll = () => {
+    if (showAll && !isListed(selected, false)) setAgnosVersion(null)
+    setShowAll(!showAll)
   }
 
   return (
@@ -601,20 +621,27 @@ function DevicePicker({ onSelect }) {
         </button>
       </div>
 
-      <div className="flex flex-col sm:flex-row items-center gap-2 sm:gap-3 max-w-full">
+      <div className="flex flex-col sm:flex-row items-center gap-2 sm:gap-3 w-full sm:w-auto">
         <label htmlFor="agnos-version" className="text-lg text-gray-600">AGNOS version</label>
         <select
           id="agnos-version"
           value={agnosVersion ?? ''}
           onChange={(e) => setAgnosVersion(e.target.value || null)}
           disabled={!selected}
-          className="max-w-full px-3 py-2 text-lg rounded-lg border-2 border-gray-300 bg-white enabled:hover:border-gray-400 focus:outline-none focus:border-[#51ff00] disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+          className="w-full sm:w-[30rem] max-w-full px-3 py-2 text-base rounded-lg border-2 border-gray-300 bg-white enabled:hover:border-gray-400 focus:outline-none focus:border-[#51ff00] disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
         >
           <option value="">Latest (recommended)</option>
-          {agnosVersions.map(({ version, label }) => (
-            <option key={version} value={version}>{label}</option>
-          ))}
+          <AgnosVersionOptions versions={agnosVersions} />
         </select>
+        <button
+          type="button"
+          onClick={toggleShowAll}
+          disabled={!selected}
+          title="Nightly AGNOS builds from openpilot master, between releases"
+          className="text-sm text-blue-500 hover:underline whitespace-nowrap disabled:text-gray-400 disabled:no-underline disabled:cursor-not-allowed"
+        >
+          {showAll ? 'Fewer versions' : 'More versions'}
+        </button>
       </div>
 
       <button

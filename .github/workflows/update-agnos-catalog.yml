@@ -1,0 +1,45 @@
+name: Update AGNOS catalog
+
+# Refreshes src/agnos-catalog.json (nightly AGNOS builds, and the versions tracked fork branches use)
+# and redeploys the site when it changed.
+on:
+  schedule:
+    - cron: '23 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: update-agnos-catalog
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - run: node scripts/update-agnos-catalog.mjs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+
+      - name: Commit and redeploy if the catalog changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if git diff --quiet; then
+            echo "Catalog unchanged"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "Update AGNOS catalog"
+          git pull --rebase origin "$GITHUB_REF_NAME"
+          git push origin "HEAD:$GITHUB_REF_NAME"
+          # Pushes made with the workflow token don't trigger other workflows, so start the deploy here
+          gh workflow run deploy.yml --ref "$GITHUB_REF_NAME"

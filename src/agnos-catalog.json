@@ -1,0 +1,510 @@
+{
+  "nightly": [
+    {
+      "version": "20.6",
+      "date": "2026-11-13",
+      "commit": "440c6684a480e1dffbfa0173fc1a7b95ee539ae0",
+      "devices": [
+        "tizi",
+        "mici"
+      ],
+      "manifest": "https://raw.githubusercontent.com/commaai/openpilot/440c6684a480e1dffbfa0173fc1a7b95ee539ae0/openpilot/common/hardware/comma/all-partitions.json"
+    },
+    {
+      "version": "20.5",
+      "date": "2026-11-12",
+      "commit": "d2200f170e30cd9a888e6d77ca95e5c05cfce4e4",
+      "devices": [
+        "tizi",
+        "mici"
+      ],
+      "manifest": "https://raw.githubusercontent.com/commaai/openpilot/d2200f170e30cd9a888e6d77ca95e5c05cfce4e4/openpilot/common/hardware/comma/all-partitions.json"
+    },
+    {
+      "version": "20.4",
+      "date": "2026-11-11",
+      "commit": "c089b82d95b621d3e9c95f66b7538355e093ddad",
+      "devices": [
+        "tizi",
+        "mici"
+      ],
+      "manifest": "https://raw.githubusercontent.com/commaai/openpilot/c089b82d95b621d3e9c95f66b7538355e093ddad/openpilot/common/hardware/comma/all-partitions.json"
+    },
+    {
+      "version": "20.3",
+      "date": "2026-11-05",
+      "commit": "2ddefe2e16c94438a6bd5eb62ccd9622831c558d",
+      "devices": [
+        "tizi",
+        "mici"
+      ],
+      "manifest": "https://raw.githubusercontent.com/commaai/openpilot/2ddefe2e16c94438a6bd5eb62ccd9622831c558d/openpilot/common/hardware/comma/all-partitions.json"
+    },
+    {
+      "version": "20.2",
+      "date": "2026-11-02",
+      "commit": "96ca6759e27fa1e2fbf13eed8d89275d4282f5d7",
+      "devices": [
+        "tizi",
+        "mici"
+      ],
+      "manifest": "https://raw.githubusercontent.com/commaai/openpilot/96ca6759e27fa1e2fbf13eed8d89275d4282f5d7/openpilot/common/hardware/comma/all-partitions.json"
+    },
+    {
+      "version": "20.1",
+      "date": "2026-10-22",
+      "commit": "8d10a9deb67183dc619dc8f0b3b898eb2f127d06",
+      "devices": [
+        "tizi",
+        "mici"
+      ],
+      "manifest": "https://raw.githubusercontent.com/commaai/openpilot/8d10a9deb67183dc619dc8f0b3b898eb2f127d06/openpilot/common/hardware/comma/all-partitions.json"
+    },
+    {
+      "version": "19.8",
+      "date": "2026-09-17",
+      "commit": "cab53438aefe5b4d48721da4af09efacd0d19451",
+      "devices": [
+        "tizi",
+        "mici"
+      ],
+      "manifest": "https://raw.githubusercontent.com/commaai/openpilot/cab53438aefe5b4d48721da4af09efacd0d19451/openpilot/common/hardware/comma/all-partitions.json"
+    },
+    {
+      "version": "19.7",
+      "date": "2026-09-02",
+      "commit": "6249f4d5b0e63c05f08bce12ca3afebda9f764a3",
+      "devices": [
+        "tizi",
+        "mici"
+      ],
+      "manifest": "https://raw.githubusercontent.com/commaai/openpilot/6249f4d5b0e63c05f08bce12ca3afebda9f764a3/openpilot/common/hardware/comma/all-partitions.json"
+    },
+    {
+      "version": "19.6",
+      "date": "2026-08-12",
+      "commit": "10502adf953a1dae835d2356186fdb04a0d7cf40",
+      "devices": [
+        "tizi",
+        "mici"
+      ],
+      "manifest": "https://raw.githubusercontent.com/commaai/openpilot/10502adf953a1dae835d2356186fdb04a0d7cf40/openpilot/common/hardware/comma/all-partitions.json"
+    },
+    {
+      "version": "19.5",
+      "date": "2026-08-08",
+      "commit": "59f01d212ade0d975fa0be50dd3f1534a6bf45d5",
+      "devices": [
+        "tizi",
+        "mici"
+      ],
+      "manifest": "https://raw.githubusercontent.com/commaai/openpilot/59f01d212ade0d975fa0be50dd3f1534a6bf45d5/openpilot/common/hardware/comma/all-partitions.json"
+    },
+    {
+      "version": "19.4",
+      "date": "2026-08-05",
+      "commit": "ed777cf5e2832962ee4787d69b1da4deaa15c128",
+      "devices": [
+        "tizi",
+        "mici"
+      ],
+      "manifest": "https://raw.githubusercontent.com/commaai/openpilot/ed777cf5e2832962ee4787d69b1da4deaa15c128/openpilot/common/hardware/tici/all-partitions.json"
+    },
+    {
+      "version": "19.3",
+      "date": "2026-08-04",
+      "commit": "f7bd4002d69506ccc369209863871d593f5fce77",
+      "devices": [
+        "tizi",
+        "mici"
+      ],
+      "manifest": "https://raw.githubusercontent.com/commaai/openpilot/f7bd4002d69506ccc369209863871d593f5fce77/openpilot/common/hardware/tici/all-partitions.json"
+    },
+    {
+      "version": "19.2",
+      "date": "2026-08-04",
+      "commit": "38ef0d2398546197f913aeabcccb64ed4542450b",
+      "devices": [
+        "tizi",
+        "mici"
+      ],
+      "manifest": "https://raw.githubusercontent.com/commaai/openpilot/38ef0d2398546197f913aeabcccb64ed4542450b/openpilot/common/hardware/tici/all-partitions.json"
+    },
+    {
+      "version": "19.1",
+      "date": "2026-08-04",
+      "commit": "d4211790da4e0c98c5ad5ea91a35fe5b17fa71c3",
+      "devices": [
+        "tizi",
+        "mici"
+      ],
+      "manifest": "https://raw.githubusercontent.com/commaai/openpilot/d4211790da4e0c98c5ad5ea91a35fe5b17fa71c3/openpilot/common/hardware/tici/all-partitions.json"
+    },
+    {
+      "version": "19.0",
+      "date": "2026-08-04",
+      "commit": "e04313cc91ddaca5176da7f241c4e08888b0f1e9",
+      "devices": [
+        "tizi",
+        "mici"
+      ],
+      "manifest": "https://raw.githubusercontent.com/commaai/openpilot/e04313cc91ddaca5176da7f241c4e08888b0f1e9/openpilot/common/hardware/tici/all-partitions.json"
+    },
+    {
+      "version": "18.8",
+      "date": "2026-07-31",
+      "commit": "a2ee4dfffcca24a55fa3403db1a3dac32e3a67c3",
+      "devices": [
+        "tizi",
+        "mici"
+      ],
+      "manifest": "https://raw.githubusercontent.com/commaai/openpilot/a2ee4dfffcca24a55fa3403db1a3dac32e3a67c3/openpilot/common/hardware/tici/all-partitions.json"
+    },
+    {
+      "version": "18.7",
+      "date": "2026-07-23",
+      "commit": "ab7284fc8a09dfd94884efdcb75707330c1f16d5",
+      "devices": [
+        "tizi",
+        "mici"
+      ],
+      "manifest": "https://raw.githubusercontent.com/commaai/openpilot/ab7284fc8a09dfd94884efdcb75707330c1f16d5/openpilot/common/hardware/tici/all-partitions.json"
+    },
+    {
+      "version": "18.6",
+      "date": "2026-07-21",
+      "commit": "9e0293671764290991462ff2af84ead16eb9bae5",
+      "devices": [
+        "tizi",
+        "mici"
+      ],
+      "manifest": "https://raw.githubusercontent.com/commaai/openpilot/9e0293671764290991462ff2af84ead16eb9bae5/openpilot/common/hardware/tici/all-partitions.json"
+    },
+    {
+      "version": "18.5",
+      "date": "2026-07-17",
+      "commit": "3a55f31dc5ad69a732950531997e970a66374e14",
+      "devices": [
+        "tizi",
+        "mici"
+      ],
+      "manifest": "https://raw.githubusercontent.com/commaai/openpilot/3a55f31dc5ad69a732950531997e970a66374e14/openpilot/common/hardware/tici/all-partitions.json"
+    },
+    {
+      "version": "18.4",
+      "date": "2026-06-02",
+      "commit": "c87f613659fa6d6f3d25214d05bdb085e14312c0",
+      "devices": [
+        "tizi",
+        "mici"
+      ],
+      "manifest": "https://raw.githubusercontent.com/commaai/openpilot/c87f613659fa6d6f3d25214d05bdb085e14312c0/system/hardware/tici/all-partitions.json"
+    },
+    {
+      "version": "18.1.3",
+      "date": "2026-05-11",
+      "commit": "534fb19714e37c04e7f881b63978b7985600713d",
+      "devices": [
+        "tizi",
+        "mici"
+      ],
+      "manifest": "https://raw.githubusercontent.com/commaai/openpilot/534fb19714e37c04e7f881b63978b7985600713d/system/hardware/tici/all-partitions.json"
+    },
+    {
+      "version": "18.1.2",
+      "date": "2026-05-11",
+      "commit": "93ed08ba20a08aeee5e15599d965d35e7bb7bd77",
+      "devices": [
+        "tizi",
+        "mici"
+      ],
+      "manifest": "https://raw.githubusercontent.com/commaai/openpilot/93ed08ba20a08aeee5e15599d965d35e7bb7bd77/system/hardware/tici/all-partitions.json"
+    },
+    {
+      "version": "18.1.1",
+      "date": "2026-05-10",
+      "commit": "9fdcbae8de2b00d289ac27dcb21d95dcd08fba88",
+      "devices": [
+        "tizi",
+        "mici"
+      ],
+      "manifest": "https://raw.githubusercontent.com/commaai/openpilot/9fdcbae8de2b00d289ac27dcb21d95dcd08fba88/system/hardware/tici/all-partitions.json"
+    },
+    {
+      "version": "18.1",
+      "date": "2026-04-24",
+      "commit": "8c533b14c0a3346d76397491d143b6ef13ea94e8",
+      "devices": [
+        "tizi",
+        "mici"
+      ],
+      "manifest": "https://raw.githubusercontent.com/commaai/openpilot/8c533b14c0a3346d76397491d143b6ef13ea94e8/system/hardware/tici/all-partitions.json"
+    },
+    {
+      "version": "17.1",
+      "date": "2026-03-10",
+      "commit": "4acf0438c8a15488cf86416e2ec602dd9ba126e7",
+      "devices": [
+        "tizi",
+        "mici"
+      ],
+      "manifest": "https://raw.githubusercontent.com/commaai/openpilot/4acf0438c8a15488cf86416e2ec602dd9ba126e7/system/hardware/tici/all-partitions.json"
+    },
+    {
+      "version": "17",
+      "date": "2026-03-09",
+      "commit": "ad181ba501a36164cc891b8ff1dbdc6daf2647ed",
+      "devices": [
+        "tizi",
+        "mici"
+      ],
+      "manifest": "https://raw.githubusercontent.com/commaai/openpilot/ad181ba501a36164cc891b8ff1dbdc6daf2647ed/system/hardware/tici/all-partitions.json"
+    },
+    {
+      "version": "15",
+      "date": "2025-11-12",
+      "commit": "9ee66008dbcbc67e744db99d6c19f38282d885d5",
+      "devices": [
+        "tizi"
+      ],
+      "manifest": "https://raw.githubusercontent.com/commaai/openpilot/9ee66008dbcbc67e744db99d6c19f38282d885d5/system/hardware/tici/all-partitions.json"
+    },
+    {
+      "version": "14.7",
+      "date": "2025-11-07",
+      "commit": "890b1cf512b9a09d47731d254338ac9456e03fb5",
+      "devices": [
+        "tizi"
+      ],
+      "manifest": "https://raw.githubusercontent.com/commaai/openpilot/890b1cf512b9a09d47731d254338ac9456e03fb5/system/hardware/tici/all-partitions.json"
+    },
+    {
+      "version": "14.6",
+      "date": "2025-11-06",
+      "commit": "e5a7deb6ad53c24bc5dfac32259bedabf15afd4d",
+      "devices": [
+        "tizi"
+      ],
+      "manifest": "https://raw.githubusercontent.com/commaai/openpilot/e5a7deb6ad53c24bc5dfac32259bedabf15afd4d/system/hardware/tici/all-partitions.json"
+    },
+    {
+      "version": "14.5",
+      "date": "2025-10-29",
+      "commit": "002a22a09766628beeb262715a334aa40b7bfc24",
+      "devices": [
+        "tizi"
+      ],
+      "manifest": "https://raw.githubusercontent.com/commaai/openpilot/002a22a09766628beeb262715a334aa40b7bfc24/system/hardware/tici/all-partitions.json"
+    },
+    {
+      "version": "14.2",
+      "date": "2025-10-17",
+      "commit": "cc683f20400cabb6c8090a7efbbe96905ab04952",
+      "devices": [
+        "tizi"
+      ],
+      "manifest": "https://raw.githubusercontent.com/commaai/openpilot/cc683f20400cabb6c8090a7efbbe96905ab04952/system/hardware/tici/all-partitions.json"
+    },
+    {
+      "version": "14",
+      "date": "2025-10-16",
+      "commit": "783b717af8e43b8c9671168c75fecdbae73d504c",
+      "devices": [
+        "tizi"
+      ],
+      "manifest": "https://raw.githubusercontent.com/commaai/openpilot/783b717af8e43b8c9671168c75fecdbae73d504c/system/hardware/tici/all-partitions.json"
+    },
+    {
+      "version": "13.1",
+      "date": "2025-09-07",
+      "commit": "a885111c0ccb466ea75e2d808ac84786287035bf",
+      "devices": [
+        "tizi"
+      ],
+      "manifest": "https://raw.githubusercontent.com/commaai/openpilot/a885111c0ccb466ea75e2d808ac84786287035bf/system/hardware/tici/all-partitions.json"
+    },
+    {
+      "version": "13",
+      "date": "2025-08-27",
+      "commit": "ea6677c464f74b429ccb2dd4e367b1e6ef4a3cdd",
+      "devices": [
+        "tizi"
+      ],
+      "manifest": "https://raw.githubusercontent.com/commaai/openpilot/ea6677c464f74b429ccb2dd4e367b1e6ef4a3cdd/system/hardware/tici/all-partitions.json"
+    },
+    {
+      "version": "12.7",
+      "date": "2025-08-14",
+      "commit": "741ea44abaaa0824982e9fe522ac207c4c742483",
+      "devices": [
+        "tici",
+        "tizi"
+      ],
+      "manifest": "https://raw.githubusercontent.com/commaai/openpilot/741ea44abaaa0824982e9fe522ac207c4c742483/system/hardware/tici/all-partitions.json"
+    },
+    {
+      "version": "12.6",
+      "date": "2025-08-05",
+      "commit": "f08d95b95a9dfbadd310a2fe0a348691aa4ad5f6",
+      "devices": [
+        "tici",
+        "tizi"
+      ],
+      "manifest": "https://raw.githubusercontent.com/commaai/openpilot/f08d95b95a9dfbadd310a2fe0a348691aa4ad5f6/system/hardware/tici/all-partitions.json"
+    },
+    {
+      "version": "12.4",
+      "date": "2025-06-14",
+      "commit": "f9792fe717e24dc4be4ff52e976b9a0de33b5668",
+      "devices": [
+        "tici",
+        "tizi"
+      ],
+      "manifest": "https://raw.githubusercontent.com/commaai/openpilot/f9792fe717e24dc4be4ff52e976b9a0de33b5668/system/hardware/tici/all-partitions.json"
+    },
+    {
+      "version": "12.2",
+      "date": "2025-05-22",
+      "commit": "3f53133da5a268c6e32f1abd5f6daaf225d9e66e",
+      "devices": [
+        "tici",
+        "tizi"
+      ],
+      "manifest": "https://raw.githubusercontent.com/commaai/openpilot/3f53133da5a268c6e32f1abd5f6daaf225d9e66e/system/hardware/tici/all-partitions.json"
+    },
+    {
+      "version": "12.1",
+      "date": "2025-05-08",
+      "commit": "52669b6ad2ff025b73b4a10bc45f3066e0adefb8",
+      "devices": [
+        "tici",
+        "tizi"
+      ],
+      "manifest": "https://raw.githubusercontent.com/commaai/openpilot/52669b6ad2ff025b73b4a10bc45f3066e0adefb8/system/hardware/tici/all-partitions.json"
+    },
+    {
+      "version": "12",
+      "date": "2025-05-08",
+      "commit": "2451d70408a8e289be69acfe4b1a155800a0cd4e",
+      "devices": [
+        "tici",
+        "tizi"
+      ],
+      "manifest": "https://raw.githubusercontent.com/commaai/openpilot/2451d70408a8e289be69acfe4b1a155800a0cd4e/system/hardware/tici/all-partitions.json"
+    },
+    {
+      "version": "11.13",
+      "date": "2025-04-06",
+      "commit": "f3c14270279133e8387aa65cfbe2ec70d328ec33",
+      "devices": [
+        "tici",
+        "tizi"
+      ],
+      "manifest": "https://raw.githubusercontent.com/commaai/openpilot/f3c14270279133e8387aa65cfbe2ec70d328ec33/system/hardware/tici/all-partitions.json"
+    },
+    {
+      "version": "11.10",
+      "date": "2025-03-04",
+      "commit": "41346b2cc72f6a699b4497b07363f78df7c3786d",
+      "devices": [
+        "tici",
+        "tizi"
+      ],
+      "manifest": "https://raw.githubusercontent.com/commaai/openpilot/41346b2cc72f6a699b4497b07363f78df7c3786d/system/hardware/tici/all-partitions.json"
+    },
+    {
+      "version": "11.9",
+      "date": "2025-03-03",
+      "commit": "97ffda4adac0341c94918cfa164d207228684cef",
+      "devices": [
+        "tici",
+        "tizi"
+      ],
+      "manifest": "https://raw.githubusercontent.com/commaai/openpilot/97ffda4adac0341c94918cfa164d207228684cef/system/hardware/tici/all-partitions.json"
+    },
+    {
+      "version": "11.8",
+      "date": "2025-02-15",
+      "commit": "958c8d1ce36ae3a0a00429232ca36c7b93d486fd",
+      "devices": [
+        "tici",
+        "tizi"
+      ],
+      "manifest": "https://raw.githubusercontent.com/commaai/openpilot/958c8d1ce36ae3a0a00429232ca36c7b93d486fd/system/hardware/tici/all-partitions.json"
+    },
+    {
+      "version": "11.7",
+      "date": "2025-02-07",
+      "commit": "49f7cb835bd8bfb1e3b0a480432852b1fb196a3a",
+      "devices": [
+        "tici",
+        "tizi"
+      ],
+      "manifest": "https://raw.githubusercontent.com/commaai/openpilot/49f7cb835bd8bfb1e3b0a480432852b1fb196a3a/system/hardware/tici/all-partitions.json"
+    }
+  ],
+  "branches": [
+    {
+      "fork": "sunnypilot",
+      "name": "release",
+      "repo": "sunnypilot/sunnypilot",
+      "branch": "release-tizi",
+      "devices": [
+        "tizi"
+      ],
+      "version": "18.4"
+    },
+    {
+      "fork": "sunnypilot",
+      "name": "release",
+      "repo": "sunnypilot/sunnypilot",
+      "branch": "release-mici",
+      "devices": [
+        "mici"
+      ],
+      "version": "18.4"
+    },
+    {
+      "fork": "sunnypilot",
+      "name": "staging",
+      "repo": "sunnypilot/sunnypilot",
+      "branch": "staging",
+      "devices": [
+        "tizi",
+        "mici"
+      ],
+      "version": "20.6"
+    },
+    {
+      "fork": "sunnypilot",
+      "name": "dev",
+      "repo": "sunnypilot/sunnypilot",
+      "branch": "dev",
+      "devices": [
+        "tizi",
+        "mici"
+      ],
+      "version": "20.6"
+    },
+    {
+      "fork": "sunnypilot",
+      "name": "release-tici",
+      "repo": "sunnypilot/sunnypilot",
+      "branch": "release-tici",
+      "devices": [
+        "tici"
+      ],
+      "version": null
+    },
+    {
+      "fork": "sunnypilot",
+      "name": "staging-tici",
+      "repo": "sunnypilot/sunnypilot",
+      "branch": "staging-tici",
+      "devices": [
+        "tici"
+      ],
+      "version": "12.8"
+    }
+  ]
+}
