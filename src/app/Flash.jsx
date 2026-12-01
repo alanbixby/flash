@@ -263,6 +263,11 @@ const errors = {
     description: 'The selected AGNOS version does not support this device. Unplug your device and try again with a different version.',
     icon: deviceExclamation,
   },
+  [ErrorCode.WRONG_DEVICE]: {
+    status: 'Wrong device',
+    description: 'The connected device is not the one you selected. Unplug your device and start over, choosing the device you are flashing.',
+    icon: deviceQuestion,
+  },
 }
 
 // Note: qcserial unbind hint is added dynamically in the component based on device type
@@ -665,12 +670,15 @@ export default function Flash() {
   const wizardSteps = getWizardSteps(selectedDevice)
   const wizardStep = screenToStep[wizardScreen] ? wizardSteps.indexOf(screenToStep[wizardScreen]) : -1
 
+  // Create one flash manager per mount: a second one would publish its own steps over an attempt in progress.
+  // useImageManager's effect runs first, so its ref is already set here.
   useEffect(() => {
-    if (!imageManager.current) return
+    let stale = false
 
     fetch(config.loader.url)
       .then((res) => res.arrayBuffer())
       .then((programmer) => {
+        if (stale) return
         // Create QDL manager with callbacks that update React state
         qdlManager.current = new FlashManager(programmer, {
           onStepChange: setStep,
@@ -685,10 +693,13 @@ export default function Flash() {
         return qdlManager.current.initialize(imageManager.current)
       })
       .catch((err) => {
+        if (stale) return
         console.error('Error initializing Flash manager:', err)
         setError(ErrorCode.UNKNOWN)
       })
-  }, [config, imageManager.current])
+
+    return () => { stale = true }
+  }, [])
 
   // Helper to send a single pass/fail summary
   function sendSessionSummary(result) {
@@ -776,7 +787,7 @@ export default function Flash() {
 
   // Handle WebUSB connect button
   const handleWebUSBConnect = () => {
-    qdlManager.current?.start(agnosVersion)
+    qdlManager.current?.start(selectedDevice, agnosVersion)
   }
 
   // Handle going back in wizard
@@ -897,8 +908,8 @@ export default function Flash() {
     window.removeEventListener("beforeunload", beforeUnloadListener, { capture: true })
   }
 
-  // Don't allow going back once flashing has started
-  const canGoBack = step === StepCode.CONNECTING && !connected
+  // Don't allow going back once flashing has started, or from an error (Retry starts over)
+  const canGoBack = step === StepCode.CONNECTING && !connected && error === ErrorCode.NONE
 
   return (
     <div id="flash" className="wizard-screen relative flex flex-col gap-8 justify-center items-center h-full pt-16 pb-12 overflow-y-auto overflow-x-hidden">

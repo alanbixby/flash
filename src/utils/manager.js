@@ -42,6 +42,7 @@ export const ErrorCode = {
   FLASH_SYSTEM_FAILED: 7,
   FINALIZING_FAILED: 8,
   INCOMPATIBLE_VERSION: 9,
+  WRONG_DEVICE: 10,
 }
 
 // Device types reported over QDL
@@ -51,6 +52,12 @@ const DEVICE_NAMES = {
   34: 'mici', // comma four
 }
 
+// Devices covered by each option in the device picker
+const PICKER_DEVICES = {
+  [DeviceType.COMMA_3]: ['tici', 'tizi'],
+  [DeviceType.COMMA_4]: ['mici'],
+}
+
 /**
  * Older AGNOS versions that can be flashed onto the device chosen in the device picker, newest first.
  *
@@ -58,7 +65,7 @@ const DEVICE_NAMES = {
  * @returns {{ version: string, label: string }[]}
  */
 export function getAgnosVersions(deviceType) {
-  const devices = deviceType === DeviceType.COMMA_4 ? ['mici'] : ['tici', 'tizi']
+  const devices = PICKER_DEVICES[deviceType] ?? []
   return config.agnosVersions
     .filter((release) => release.devices.some((device) => devices.includes(device)))
     .map((release) => {
@@ -253,8 +260,11 @@ export class FlashManager {
     this.#setStep(StepCode.READY)
   }
 
-  /** @param {string|null} agnosVersion */
-  async #connect(agnosVersion) {
+  /**
+   * @param {string} selectedDevice one of {@link DeviceType}
+   * @param {string|null} agnosVersion
+   */
+  async #connect(selectedDevice, agnosVersion) {
     this.#setStep(StepCode.CONNECTING)
     this.#setProgress(-1)
 
@@ -289,6 +299,11 @@ export class FlashManager {
     try {
       const deviceType = await this.device.getDeviceType()
       this.manifestUrl = getManifestUrl(deviceType, agnosVersion)
+      if (!PICKER_DEVICES[selectedDevice]?.includes(DEVICE_NAMES[deviceType])) {
+        console.error(`[Flash] Device type ${deviceType} is not the selected ${selectedDevice}`)
+        this.#setError(ErrorCode.WRONG_DEVICE)
+        return
+      }
       if (!this.manifestUrl) {
         console.error(`[Flash] AGNOS ${agnosVersion} is not available for device type ${deviceType}`)
         this.#setError(ErrorCode.INCOMPATIBLE_VERSION)
@@ -482,10 +497,13 @@ export class FlashManager {
     this.#setStep(StepCode.DONE)
   }
 
-  /** @param {string|null} [agnosVersion] AGNOS version to flash, or null for the latest release */
-  async start(agnosVersion = null) {
+  /**
+   * @param {string} selectedDevice device chosen in the device picker, one of {@link DeviceType}
+   * @param {string|null} [agnosVersion] AGNOS version to flash, or null for the latest release
+   */
+  async start(selectedDevice, agnosVersion = null) {
     if (this.step !== StepCode.READY) return
-    await this.#connect(agnosVersion)
+    await this.#connect(selectedDevice, agnosVersion)
     // Check if connection was cancelled (step went back to READY) or failed
     if (this.step === StepCode.READY || this.error !== ErrorCode.NONE) return
     let start = performance.now()
