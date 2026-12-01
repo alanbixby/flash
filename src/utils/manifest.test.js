@@ -91,6 +91,27 @@ const USERDATA_IMAGES = {
   mici: ['userdata_89', 'userdata_90'],
 }
 
+// HTTP status of each URL, checked a few at a time and retrying connection errors (CI runners drop some)
+async function headStatuses(urls) {
+  const statuses = new Map()
+  const queue = [...new Set(urls)]
+  await Promise.all(Array.from({ length: 6 }, async () => {
+    while (queue.length) {
+      const url = queue.pop()
+      for (let attempt = 1; ; attempt++) {
+        try {
+          statuses.set(url, (await fetch(url, { method: 'HEAD' })).status)
+          break
+        } catch (err) {
+          if (attempt === 3) throw err
+          await new Promise((resolve) => setTimeout(resolve, 1000 * attempt))
+        }
+      }
+    }
+  }))
+  return statuses
+}
+
 describe('pinned AGNOS versions', () => {
   test('are unique', () => {
     const versions = config.agnosVersions.map((release) => release.version)
@@ -115,8 +136,8 @@ describe('pinned AGNOS versions', () => {
           expect(names, device).toEqual(expect.arrayContaining(USERDATA_IMAGES[device]))
         }
 
-        const responses = await Promise.all(images.map((image) => fetch(image.archiveUrl, { method: 'HEAD' })))
-        responses.forEach((response, i) => expect(response.ok, images[i].archiveUrl).toBe(true))
+        const statuses = await headStatuses(images.map((image) => image.archiveUrl))
+        for (const image of images) expect(statuses.get(image.archiveUrl), image.archiveUrl).toBe(200)
       })
     })
   }
