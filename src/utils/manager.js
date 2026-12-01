@@ -41,6 +41,45 @@ export const ErrorCode = {
   ERASE_FAILED: 6,
   FLASH_SYSTEM_FAILED: 7,
   FINALIZING_FAILED: 8,
+  INCOMPATIBLE_VERSION: 9,
+}
+
+// Device types reported over QDL
+const DEVICE_NAMES = {
+  32: 'tici', // comma three
+  33: 'tizi', // comma 3X
+  34: 'mici', // comma four
+}
+
+/**
+ * Older AGNOS versions that can be flashed onto the device chosen in the device picker, newest first.
+ *
+ * @param {string} deviceType one of {@link DeviceType}
+ * @returns {{ version: string, label: string }[]}
+ */
+export function getAgnosVersions(deviceType) {
+  const devices = deviceType === DeviceType.COMMA_4 ? ['mici'] : ['tici', 'tizi']
+  return config.agnosVersions
+    .filter((release) => release.devices.some((device) => devices.includes(device)))
+    .map((release) => {
+      let label = `AGNOS ${release.version} (openpilot ${release.openpilot})`
+      // comma three and comma 3X share a picker option, but newer versions dropped comma three
+      if (deviceType === DeviceType.COMMA_3 && !release.devices.includes('tici')) label += ' – comma 3X only'
+      return { version: release.version, label }
+    })
+}
+
+/**
+ * @param {number|string} deviceType device type reported over QDL
+ * @param {string|null} [agnosVersion] AGNOS version to flash, or null for the latest release
+ * @returns {string|null} manifest URL, or null if the device does not support this AGNOS version
+ */
+export function getManifestUrl(deviceType, agnosVersion = null) {
+  const device = DEVICE_NAMES[deviceType]
+  if (!device) throw new Error(`Unknown device type ${deviceType}`)
+  if (!agnosVersion) return config.manifests[`release_${device}`]
+  const release = config.agnosVersions.find((r) => r.version === agnosVersion)
+  return release?.devices.includes(device) ? release.manifest : null
 }
 
 /**
@@ -214,7 +253,8 @@ export class FlashManager {
     this.#setStep(StepCode.READY)
   }
 
-  async #connect() {
+  /** @param {string|null} agnosVersion */
+  async #connect(agnosVersion) {
     this.#setStep(StepCode.CONNECTING)
     this.#setProgress(-1)
 
@@ -248,15 +288,13 @@ export class FlashManager {
 
     try {
       const deviceType = await this.device.getDeviceType()
-      if (deviceType == 32) {
-        this.manifestUrl = config.manifests.release_tici
-      } else if (deviceType == 33) {
-        this.manifestUrl = config.manifests.release_tizi
-      } else if (deviceType == 34) {
-        this.manifestUrl = config.manifests.release_mici
-      } else {
-        throw new Error('Unknown device type', deviceType)
+      this.manifestUrl = getManifestUrl(deviceType, agnosVersion)
+      if (!this.manifestUrl) {
+        console.error(`[Flash] AGNOS ${agnosVersion} is not available for device type ${deviceType}`)
+        this.#setError(ErrorCode.INCOMPATIBLE_VERSION)
+        return
       }
+      console.info('[Flash] Using manifest', this.manifestUrl)
 
       try {
         this.manifest = await getManifest(this.manifestUrl)
@@ -301,6 +339,12 @@ export class FlashManager {
     const serialNum = Number(storageInfo.serial_num).toString(16).padStart(8, '0')
     console.info('[Flash] Device info', { serialNum, storageInfo, userdataImage: this.#userdataImage })
     this.#setSerial(serialNum)
+
+    // Make sure the manifest can flash this device's storage before anything is written
+    if (!this.manifest.some((image) => image.name === this.#userdataImage)) {
+      console.error(`[Flash] Manifest has no userdata image "${this.#userdataImage}"`)
+      this.#setError(ErrorCode.INCOMPATIBLE_VERSION)
+    }
   }
 
   async #repairPartitionTables() {
@@ -390,12 +434,6 @@ export class FlashManager {
       console.info('[Flash] Fast mode: skipping system partition')
     }
 
-    if (!systemImages.find((image) => image.name === this.#userdataImage)) {
-      console.error(`[Flash] Did not find userdata image "${this.#userdataImage}"`)
-      this.#setError(ErrorCode.UNKNOWN)
-      return
-    }
-
     try {
       for await (const image of systemImages) {
         const [onDownload, onFlash] = createSteps([1, image.hasAB ? 2 : 1], this.#setProgress.bind(this))
@@ -444,9 +482,10 @@ export class FlashManager {
     this.#setStep(StepCode.DONE)
   }
 
-  async start() {
+  /** @param {string|null} [agnosVersion] AGNOS version to flash, or null for the latest release */
+  async start(agnosVersion = null) {
     if (this.step !== StepCode.READY) return
-    await this.#connect()
+    await this.#connect(agnosVersion)
     // Check if connection was cancelled (step went back to READY) or failed
     if (this.step === StepCode.READY || this.error !== ErrorCode.NONE) return
     let start = performance.now()

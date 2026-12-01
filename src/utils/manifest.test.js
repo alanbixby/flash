@@ -83,3 +83,41 @@ for (const [branch, manifestUrl] of Object.entries(config.manifests)) {
     expect(countGpt).toBe(6)
   })
 }
+
+// Userdata images that checkCompatibleDevice can pick for each device
+const USERDATA_IMAGES = {
+  tici: ['userdata_30'],
+  tizi: ['userdata_89', 'userdata_90'],
+  mici: ['userdata_89', 'userdata_90'],
+}
+
+describe('pinned AGNOS versions', () => {
+  test('are unique', () => {
+    const versions = config.agnosVersions.map((release) => release.version)
+    expect(new Set(versions).size).toBe(versions.length)
+  })
+
+  for (const release of config.agnosVersions) {
+    describe(`AGNOS ${release.version}`, () => {
+      test(`ships with openpilot ${release.openpilot}`, async () => {
+        expect(release.manifest).toContain(`/commaai/openpilot/${release.openpilot}/`)
+        const launchEnv = await fetch(`https://raw.githubusercontent.com/commaai/openpilot/${release.openpilot}/launch_env.sh`)
+          .then((response) => response.text())
+        expect(launchEnv).toContain(`AGNOS_VERSION="${release.version}"`)
+      })
+
+      test('has downloadable images for its devices', { timeout: 30 * 1000 }, async () => {
+        const images = await getManifest(release.manifest)
+        const luns = images.filter((image) => image.gpt !== null).map((image) => image.gpt.lun).sort()
+        expect(luns, 'one GPT image per LUN').toEqual([0, 1, 2, 3, 4, 5])
+        const names = images.map((image) => image.name)
+        for (const device of release.devices) {
+          expect(names, device).toEqual(expect.arrayContaining(USERDATA_IMAGES[device]))
+        }
+
+        const responses = await Promise.all(images.map((image) => fetch(image.archiveUrl, { method: 'HEAD' })))
+        responses.forEach((response, i) => expect(response.ok, images[i].archiveUrl).toBe(true))
+      })
+    })
+  }
+})

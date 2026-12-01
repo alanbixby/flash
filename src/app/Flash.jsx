@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import posthog from 'posthog-js'
 import * as Sentry from '@sentry/react'
 
-import { FlashManager, StepCode, ErrorCode, DeviceType } from '../utils/manager'
+import { FlashManager, StepCode, ErrorCode, DeviceType, getAgnosVersions } from '../utils/manager'
 import { useImageManager } from '../utils/image'
 import { isLinux, isWindows } from '../utils/platform'
 import config from '../config'
@@ -53,7 +53,7 @@ const originalConsole = { log: console.log, warn: console.warn, error: console.e
 })
 
 // Debug info component for error reporting
-function DebugInfo({ error, step, selectedDevice, serial, message, onClose }) {
+function DebugInfo({ error, step, selectedDevice, agnosVersion, serial, message, onClose }) {
   const [copied, setCopied] = useState(false)
 
   const getDebugReport = () => {
@@ -90,6 +90,7 @@ function DebugInfo({ error, step, selectedDevice, serial, message, onClose }) {
     return `## Bug Report - flash.comma.ai
 
 **Device:** ${deviceName}
+**AGNOS:** ${agnosVersion || 'latest'}
 **Serial:** ${serial || 'N/A'}
 **Error:** ${errorName}
 **Step:** ${stepName}
@@ -257,6 +258,11 @@ const errors = {
     icon: deviceExclamation,
     showDiscordHelp: true,
   },
+  [ErrorCode.INCOMPATIBLE_VERSION]: {
+    status: 'Version not supported',
+    description: 'The selected AGNOS version does not support this device. Unplug your device and try again with a different version.',
+    icon: deviceExclamation,
+  },
 }
 
 // Note: qcserial unbind hint is added dynamically in the component based on device type
@@ -275,7 +281,7 @@ function LinearProgress({ value, barColor }) {
 }
 
 
-function DeviceState({ serial }) {
+function DeviceState({ serial, agnosVersion }) {
   return (
     <div className="mt-8 p-3 px-4 border border-gray-200 bg-white text-black rounded-md flex flex-row items-center gap-2">
       <svg
@@ -291,6 +297,7 @@ function DeviceState({ serial }) {
        />
       </svg>
       <span className="font-mono">Device serial: {serial || 'unknown'}</span>
+      {agnosVersion && <span className="font-mono text-gray-500">· AGNOS {agnosVersion}</span>}
     </div>
   )
 }
@@ -545,9 +552,17 @@ function WebUSBConnect({ onConnect }) {
 // Device picker component
 function DevicePicker({ onSelect }) {
   const [selected, setSelected] = useState(null)
+  const [agnosVersion, setAgnosVersion] = useState(null) // null = latest
+  const agnosVersions = selected ? getAgnosVersions(selected) : []
+
+  const selectDevice = (deviceType) => {
+    setSelected(deviceType)
+    // Go back to the latest release if the chosen version isn't available for this device
+    if (!getAgnosVersions(deviceType).some((v) => v.version === agnosVersion)) setAgnosVersion(null)
+  }
 
   return (
-    <div className="wizard-screen flex flex-col items-center justify-center h-full gap-8 p-8">
+    <div className="wizard-screen flex flex-col items-center [justify-content:safe_center] h-full gap-8 p-8 pt-16 overflow-y-auto">
       <div className="text-center">
         <h2 className="text-3xl font-bold mb-2">Which device are you flashing?</h2>
         <p className="text-xl text-gray-600">Select your comma device</p>
@@ -555,7 +570,7 @@ function DevicePicker({ onSelect }) {
 
       <div className="flex flex-col sm:flex-row gap-6">
         <button
-          onClick={() => setSelected(DeviceType.COMMA_3)}
+          onClick={() => selectDevice(DeviceType.COMMA_3)}
           className={`flex flex-col items-center gap-4 px-8 py-6 rounded-xl border-2 transition-colors ${
             selected === DeviceType.COMMA_3
               ? 'border-[#51ff00] bg-[#51ff00]/10'
@@ -567,7 +582,7 @@ function DevicePicker({ onSelect }) {
         </button>
 
         <button
-          onClick={() => setSelected(DeviceType.COMMA_4)}
+          onClick={() => selectDevice(DeviceType.COMMA_4)}
           className={`flex flex-col items-center gap-4 px-8 py-6 rounded-xl border-2 transition-colors ${
             selected === DeviceType.COMMA_4
               ? 'border-[#51ff00] bg-[#51ff00]/10'
@@ -579,8 +594,24 @@ function DevicePicker({ onSelect }) {
         </button>
       </div>
 
+      <div className="flex flex-col sm:flex-row items-center gap-2 sm:gap-3 max-w-full">
+        <label htmlFor="agnos-version" className="text-lg text-gray-600">AGNOS version</label>
+        <select
+          id="agnos-version"
+          value={agnosVersion ?? ''}
+          onChange={(e) => setAgnosVersion(e.target.value || null)}
+          disabled={!selected}
+          className="max-w-full px-3 py-2 text-lg rounded-lg border-2 border-gray-300 bg-white enabled:hover:border-gray-400 focus:outline-none focus:border-[#51ff00] disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+        >
+          <option value="">Latest (recommended)</option>
+          {agnosVersions.map(({ version, label }) => (
+            <option key={version} value={version}>{label}</option>
+          ))}
+        </select>
+      </div>
+
       <button
-        onClick={() => selected && onSelect(selected)}
+        onClick={() => selected && onSelect(selected, agnosVersion)}
         disabled={!selected}
         className={`px-8 py-3 text-xl font-semibold rounded-full transition-colors ${
           selected
@@ -623,6 +654,7 @@ export default function Flash() {
   const [connected, setConnected] = useState(false)
   const [serial, setSerial] = useState(null)
   const [selectedDevice, setSelectedDevice] = useState(null)
+  const [agnosVersion, setAgnosVersion] = useState(null) // null = latest
   const [wizardScreen, setWizardScreen] = useState('landing') // 'landing', 'device', 'zadig', 'connect', 'unbind', 'webusb', 'flash'
   const reportSentRef = useRef(false)
 
@@ -671,6 +703,7 @@ export default function Flash() {
       result,
       serial,
       device_type: selectedDevice,
+      agnos_version: agnosVersion || 'latest',
       error_code: errorName,
       step: stepName,
     })
@@ -678,7 +711,7 @@ export default function Flash() {
     // Sentry
     Sentry.captureMessage('flash_session', {
       level: result === 'pass' ? 'info' : 'error',
-      tags: { result, serial, device_type: selectedDevice, error_code: errorName, step: stepName },
+      tags: { result, serial, device_type: selectedDevice, agnos_version: agnosVersion || 'latest', error_code: errorName, step: stepName },
       extra: { console_tail: consoleLogs.slice(-200) },
     })
   }
@@ -711,8 +744,9 @@ export default function Flash() {
   }
 
   // Handle device selection
-  const handleDeviceSelect = (deviceType) => {
+  const handleDeviceSelect = (deviceType, version) => {
     setSelectedDevice(deviceType)
+    setAgnosVersion(version)
     if (isWindows) {
       setWizardScreen('zadig')
     } else {
@@ -742,7 +776,7 @@ export default function Flash() {
 
   // Handle WebUSB connect button
   const handleWebUSBConnect = () => {
-    qdlManager.current?.start()
+    qdlManager.current?.start(agnosVersion)
   }
 
   // Handle going back in wizard
@@ -752,6 +786,7 @@ export default function Flash() {
       setStep(StepCode.DEVICE_PICKER)
       setWizardScreen('device')
       setSelectedDevice(null)
+      setAgnosVersion(null)
     } else if (stepName === 'Driver') {
       setWizardScreen('zadig')
     } else if (stepName === 'Connect') {
@@ -816,9 +851,10 @@ export default function Flash() {
 
   // Render WebUSB connection screen
   if (wizardScreen === 'webusb' && !error) {
+    // No going back while connecting: the attempt already uses the chosen device and version
     return (
       <div className="relative h-full">
-        <Stepper steps={wizardSteps} currentStep={wizardStep} onStepClick={handleWizardBack} />
+        <Stepper steps={wizardSteps} currentStep={wizardStep} onStepClick={step === StepCode.CONNECTING ? () => {} : handleWizardBack} />
         <WebUSBConnect onConnect={handleWebUSBConnect} />
       </div>
     )
@@ -905,12 +941,13 @@ export default function Flash() {
           Retry
         </button>
       )}
-      {connected && <DeviceState serial={serial} />}
+      {connected && <DeviceState serial={serial} agnosVersion={agnosVersion} />}
       {error !== ErrorCode.NONE && (!hideRetry || showDebugInfo) && (
         <DebugInfo
           error={error}
           step={step}
           selectedDevice={selectedDevice}
+          agnosVersion={agnosVersion}
           serial={serial}
           message={message}
           onClose={hideRetry ? () => setShowDebugInfo(false) : undefined}
