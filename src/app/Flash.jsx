@@ -316,13 +316,13 @@ function beforeUnloadListener(event) {
 
 
 // Stepper/breadcrumb component
-function Stepper({ steps, currentStep, onStepClick }) {
+function Stepper({ steps, currentStep, onStepClick, locked = false }) {
   return (
     <div className="absolute top-0 left-0 right-0 p-4 flex items-center justify-center gap-2">
       {steps.map((stepName, index) => {
         const isCompleted = index < currentStep
         const isCurrent = index === currentStep
-        const isClickable = index < currentStep
+        const isClickable = isCompleted && !locked
 
         return (
           <div key={stepName} className="flex items-center">
@@ -336,7 +336,7 @@ function Stepper({ steps, currentStep, onStepClick }) {
                 isCurrent
                   ? 'bg-[#51ff00] text-black'
                   : isCompleted
-                    ? 'bg-[#51ff00]/80 text-black hover:bg-[#51ff00] cursor-pointer'
+                    ? `bg-[#51ff00]/80 text-black ${isClickable ? 'hover:bg-[#51ff00] cursor-pointer' : 'cursor-default'}`
                     : 'bg-gray-200 text-gray-500 cursor-default'
               }`}
             >
@@ -865,7 +865,7 @@ export default function Flash() {
     // No going back while connecting: the attempt already uses the chosen device and version
     return (
       <div className="relative h-full">
-        <Stepper steps={wizardSteps} currentStep={wizardStep} onStepClick={step === StepCode.CONNECTING ? () => {} : handleWizardBack} />
+        <Stepper steps={wizardSteps} currentStep={wizardStep} onStepClick={handleWizardBack} locked={step === StepCode.CONNECTING} />
         <WebUSBConnect onConnect={handleWebUSBConnect} />
       </div>
     )
@@ -917,7 +917,8 @@ export default function Flash() {
         <Stepper
           steps={wizardSteps}
           currentStep={wizardStep}
-          onStepClick={canGoBack ? handleWizardBack : () => {}}
+          onStepClick={handleWizardBack}
+          locked={!canGoBack}
        />
       )}
       <div className={`p-8 rounded-full ${bgColor}`}>

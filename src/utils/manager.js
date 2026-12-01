@@ -356,7 +356,7 @@ export class FlashManager {
     this.#setSerial(serialNum)
 
     // Make sure the manifest can flash this device's storage before anything is written
-    if (!this.manifest.some((image) => image.name === this.#userdataImage)) {
+    if (!this.manifest.some((image) => !image.gpt && image.name === this.#userdataImage)) {
       console.error(`[Flash] Manifest has no userdata image "${this.#userdataImage}"`)
       this.#setError(ErrorCode.INCOMPATIBLE_VERSION)
     }

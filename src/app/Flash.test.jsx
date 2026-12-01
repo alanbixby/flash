@@ -101,6 +101,7 @@ test('cannot go back and change the version while connecting', async () => {
   clickConnect()
   await waitFor(() => expect(fake.finishConnect).toBeTypeOf('function'))
 
+  expect(screen.getByRole('button', { name: 'Device' })).toBeDisabled()
   click('Device')
   expect(screen.queryByText('Which device are you flashing?')).toBeNull()
 
@@ -166,6 +167,21 @@ test('stops before writing anything if the manifest has no userdata image for th
   expect(fake.eraseLun).not.toHaveBeenCalled()
 })
 
+test('does not count a partition table image as the userdata image', async () => {
+  fake.getManifest.mockResolvedValue([
+    { name: 'gpt_main_0', size: 1, gpt: { lun: 0 } },
+    { name: 'userdata_89', size: 1, gpt: { lun: 1 } },
+  ])
+  await openDevicePicker()
+  pickAndContinue(/comma four/)
+  clickConnect()
+  await act(async () => fake.finishConnect())
+
+  expect(await screen.findByText('Version not supported')).toBeVisible()
+  expect(fake.repairGpt).not.toHaveBeenCalled()
+  expect(fake.eraseLun).not.toHaveBeenCalled()
+})
+
 test('keeps the attempted version in the debug report after a failed connection', async () => {
   await openDevicePicker()
   pickAndContinue(/comma four/, '15.1')
@@ -173,6 +189,7 @@ test('keeps the attempted version in the debug report after a failed connection'
   await act(async () => fake.failConnect(new Error('USB transfer failed')))
   expect(await screen.findByText('Lost connection')).toBeVisible()
 
+  expect(screen.getByRole('button', { name: 'Device' })).toBeDisabled()
   click('Device')
   expect(document.querySelector('pre').textContent).toContain('**AGNOS:** 15.1')
 })
