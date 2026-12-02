@@ -3,6 +3,8 @@
 //   master commit that adopted it (only builds with a full partition manifest whose images still exist)
 // - branches: the AGNOS version each branch in config.trackedBranches uses right now, set only when
 //   the branch uses comma's build of that version
+// - bootChains: every boot chain (xbl, xbl_config, abl, aop, devcfg) comma has shipped, with the devices
+//   it was shipped for; a fork's AGNOS must use one of these for the device (src/utils/fork.js)
 // Run by .github/workflows/update-agnos-catalog.yml, or by hand: node scripts/update-agnos-catalog.mjs
 import { readFile, writeFile } from 'node:fs/promises'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -77,6 +79,27 @@ export function supportedDevices(version, imageNames) {
     (device !== 'mici' || compareVersions(version, FIRST_MICI_VERSION) >= 0))
 }
 
+export const BOOT_CHAIN = ['xbl', 'xbl_config', 'abl', 'aop', 'devcfg']
+
+/**
+ * The distinct boot chains in a set of builds, each with every device a build using it supports.
+ *
+ * @param {{ devices: string[], agnos: { name: string, hash_raw: string }[] }[]} builds
+ * @returns {Record<string, string|string[]>[]} sorted, e.g. { devices: ['mici'], xbl: '...', ... }
+ */
+export function bootChains(builds) {
+  const chains = new Map()
+  for (const { devices, agnos } of builds) {
+    const chain = Object.fromEntries(BOOT_CHAIN.map((name) => [name, agnos.find((image) => image.name === name)?.hash_raw]))
+    if (Object.values(chain).some((hash) => !/^[0-9a-f]{64}$/.test(hash ?? ''))) continue
+    const key = BOOT_CHAIN.map((name) => chain[name]).join()
+    const entry = chains.get(key) ?? { devices: [], ...chain }
+    entry.devices = [...new Set([...entry.devices, ...devices])].sort()
+    chains.set(key, entry)
+  }
+  return [...chains.values()].sort((a, b) => BOOT_CHAIN.map((n) => a[n]).join().localeCompare(BOOT_CHAIN.map((n) => b[n]).join()))
+}
+
 /** Whether two agnos.json manifests point at the same images */
 export function sameImages(a, b) {
   const key = (manifest) => JSON.stringify(manifest.map((image) => `${image.name} ${image.url}`).sort())
@@ -126,6 +149,13 @@ async function missingImages(urls) {
   return missing
 }
 
+/** The current release manifests (config.manifests.release_<device>), which may be newer than agnosVersions */
+async function latestReleases() {
+  return Promise.all(Object.entries(config.manifests)
+    .filter(([key]) => key.startsWith('release_'))
+    .map(async ([key, url]) => ({ devices: [key.slice('release_'.length)], agnos: await get(url.replace('all-partitions', 'agnos'), { json: true }) })))
+}
+
 async function masterCommits() {
   const commits = []
   for (let page = 1; ; page++) {
@@ -170,6 +200,7 @@ async function main() {
   console.log('Reading tracked branches...')
   const releases = await Promise.all(config.agnosVersions.map(async (release) => ({
     version: release.version,
+    devices: release.devices,
     agnos: await get(release.manifest.replace('all-partitions', 'agnos'), { json: true }),
   })))
   const known = [...releases, ...available]
@@ -189,6 +220,7 @@ async function main() {
       .sort((a, b) => compareVersions(b.version, a.version))
       .map(({ version, date, commit, devices, manifest }) => ({ version, date, commit, devices, manifest })),
     branches,
+    bootChains: bootChains([...known, ...await latestReleases()]),
   }
 
   const catalogPath = fileURLToPath(new URL('../src/agnos-catalog.json', import.meta.url))

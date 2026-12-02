@@ -506,5 +506,93 @@
       ],
       "version": "12.8"
     }
+  ],
+  "bootChains": [
+    {
+      "devices": [
+        "tici",
+        "tizi"
+      ],
+      "xbl": "468f1ad6ab55e198647ff9191f91bd2918db9c0a3e27bae5673b4c5575c1254c",
+      "xbl_config": "92b675dc2862ed15c732d91d9eb307d7e852e349217db8bee8f8829db543686b",
+      "abl": "32a2174b5f764e95dfc54cf358ba01752943b1b3b90e626149c3da7d5f1830b6",
+      "aop": "f0fcf7611d0890a72984f15a516dd37fa532dfcb70d428a8406838cf74ce23d5",
+      "devcfg": "225b24ea7b1d2fee7f7d2da21386920ddacac2e33e9e938168436292f4eae180"
+    },
+    {
+      "devices": [
+        "tici",
+        "tizi"
+      ],
+      "xbl": "6710967ca9701f205d7ab19c3a9b0dd2f547e65b3d96048b7c2b03755aafa0f1",
+      "xbl_config": "63922cfbfdf4ab87986c4ba8f3a4df5bf28414b3f71a29ec5947336722215535",
+      "abl": "32a2174b5f764e95dfc54cf358ba01752943b1b3b90e626149c3da7d5f1830b6",
+      "aop": "21370172e590bd4ea907a558bcd6df20dc7a6c7d38b8e62fdde18f4a512ba9e9",
+      "devcfg": "d7d7e52963bbedbbf8a7e66847579ca106a0a729ce2cf60f4b8d8ea4b535d620"
+    },
+    {
+      "devices": [
+        "tizi"
+      ],
+      "xbl": "98e0642e2af77596e64d107b2c525a36e54d41d879268fd2fcab9255a2b29723",
+      "xbl_config": "4d8add65e80b3e5ca49a64fac76025ee3a57a1523abd9caa407aa8c5fb721b0f",
+      "abl": "556bbb4ed1c671402b217bd2f3c07edce4f88b0bbd64e92241b82e396aa9ebee",
+      "aop": "d8add1d4c1b6b443debf7bb80040e88a12140d248a328650d65ceaa0df04c1b7",
+      "devcfg": "7e8a836cf75a9097b1c78960d36f883699fcc3858d8a1d28338f889f6af25cc8"
+    },
+    {
+      "devices": [
+        "mici",
+        "tizi"
+      ],
+      "xbl": "dd45c0febdf0e022dab82ed0219370a86e8e6c0dfabfe29f3dab7eb1174d6bc6",
+      "xbl_config": "1074ae051df159ba6dba988d8f6ba2cfc304ed1466cce0db531df6f7b1e44aa9",
+      "abl": "556bbb4ed1c671402b217bd2f3c07edce4f88b0bbd64e92241b82e396aa9ebee",
+      "aop": "4d925c9248672e4a69a236991983375008c44997a854ee7846d1b5fd7c787788",
+      "devcfg": "2f374581243910db92f62bb13bd66ec8e3d56d434997ba007ded06d2d6cc8585"
+    },
+    {
+      "devices": [
+        "mici",
+        "tizi"
+      ],
+      "xbl": "e8acf2a9cc7f0ce84cb803bfea9477f765c0d7b4daf26048e59651b9e6a7bfbb",
+      "xbl_config": "758552ecf92b5569677197783bf0ccb73d7f961685308e45d3276ac9dd974f85",
+      "abl": "29fd7ed1c012e599420764840f9f11286d34dbff4adaf102a447f06d8c5e0b35",
+      "aop": "78b2287ca219a0811b3004c523fa0f4749e4d1fd92be3aba61699305b7943ad1",
+      "devcfg": "f71df3a86958c093ba3969254c4db025187eef9385427f1ade946742939b43cc"
+    },
+    {
+      "devices": [
+        "mici",
+        "tizi"
+      ],
+      "xbl": "e8acf2a9cc7f0ce84cb803bfea9477f765c0d7b4daf26048e59651b9e6a7bfbb",
+      "xbl_config": "758552ecf92b5569677197783bf0ccb73d7f961685308e45d3276ac9dd974f85",
+      "abl": "b6fba807b9bcd66a31f2afb0eba5163ec239693ad32e2e4200f6c356adfe098c",
+      "aop": "78b2287ca219a0811b3004c523fa0f4749e4d1fd92be3aba61699305b7943ad1",
+      "devcfg": "f71df3a86958c093ba3969254c4db025187eef9385427f1ade946742939b43cc"
+    },
+    {
+      "devices": [
+        "tici",
+        "tizi"
+      ],
+      "xbl": "effa23294138e2297b85a5b482a885184c437b5ab25d74f2a62d4fce4e68f63b",
+      "xbl_config": "63d019efed684601f145ef37628e62c8da73f5053a8e51d7de09e72b8b11f97c",
+      "abl": "32a2174b5f764e95dfc54cf358ba01752943b1b3b90e626149c3da7d5f1830b6",
+      "aop": "21370172e590bd4ea907a558bcd6df20dc7a6c7d38b8e62fdde18f4a512ba9e9",
+      "devcfg": "d7d7e52963bbedbbf8a7e66847579ca106a0a729ce2cf60f4b8d8ea4b535d620"
+    },
+    {
+      "devices": [
+        "tizi"
+      ],
+      "xbl": "effa23294138e2297b85a5b482a885184c437b5ab25d74f2a62d4fce4e68f63b",
+      "xbl_config": "63d019efed684601f145ef37628e62c8da73f5053a8e51d7de09e72b8b11f97c",
+      "abl": "556bbb4ed1c671402b217bd2f3c07edce4f88b0bbd64e92241b82e396aa9ebee",
+      "aop": "21370172e590bd4ea907a558bcd6df20dc7a6c7d38b8e62fdde18f4a512ba9e9",
+      "devcfg": "d7d7e52963bbedbbf8a7e66847579ca106a0a729ce2cf60f4b8d8ea4b535d620"
+    }
   ]
 }
