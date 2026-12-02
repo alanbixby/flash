@@ -2,6 +2,7 @@ import { qdlDevice } from '@commaai/qdl'
 import { usbClass } from '@commaai/qdl/usblib'
 
 import { getManifest, withTrueBlackXbl } from './manifest'
+import { fetchVerifiedImage, planXbl, readPartition, sha256Hex } from './true-black'
 import config from '../config'
 import catalog from '../agnos-catalog.json'
 import { createSteps, withProgress } from './progress'
@@ -294,8 +295,9 @@ export class FlashManager {
    * @param {string} selectedDevice one of {@link DeviceType}
    * @param {string|null} agnosVersion
    * @param {boolean} trueBlack flash the comma four bootloader with the true black panel bit
+   * @param {boolean} bootloaderOnly only rewrite the comma four bootloader, keeping everything else
    */
-  async #connect(selectedDevice, agnosVersion, trueBlack) {
+  async #connect(selectedDevice, agnosVersion, trueBlack, bootloaderOnly) {
     this.#setStep(StepCode.CONNECTING)
     this.#setProgress(-1)
 
@@ -335,37 +337,44 @@ export class FlashManager {
         this.#setError(ErrorCode.WRONG_DEVICE)
         return
       }
-      if (!this.manifestUrl) {
+      if (bootloaderOnly) {
+        if (DEVICE_NAMES[deviceType] !== 'mici') {
+          this.#setError(ErrorCode.WRONG_DEVICE)
+          return
+        }
+      } else if (!this.manifestUrl) {
         console.error(`[Flash] AGNOS ${agnosVersion} is not available for device type ${deviceType}`)
         this.#setError(ErrorCode.INCOMPATIBLE_VERSION)
         return
       }
-      console.info('[Flash] Using manifest', this.manifestUrl)
+      if (!bootloaderOnly) {
+        console.info('[Flash] Using manifest', this.manifestUrl)
 
-      try {
-        this.manifest = await getManifest(this.manifestUrl)
-        if (this.manifest.length === 0) {
-          throw new Error('Manifest is empty')
-        }
-      } catch (err) {
-        console.error('[Flash] Failed to fetch manifest')
-        console.error(err)
-        this.#setConnected(false)
-        this.#setError(ErrorCode.UNKNOWN)
-        return
-      }
-      console.info('[Flash] Loaded manifest', this.manifest)
-
-      if (trueBlack) {
-        const patched = DEVICE_NAMES[deviceType] === 'mici' ? withTrueBlackXbl(this.manifest, config.trueBlackXbl) : null
-        if (!patched) {
-          console.error('[Flash] No true black bootloader for this AGNOS version')
+        try {
+          this.manifest = await getManifest(this.manifestUrl)
+          if (this.manifest.length === 0) {
+            throw new Error('Manifest is empty')
+          }
+        } catch (err) {
+          console.error('[Flash] Failed to fetch manifest')
+          console.error(err)
           this.#setConnected(false)
-          this.#setError(ErrorCode.TRUE_BLACK_UNAVAILABLE)
+          this.#setError(ErrorCode.UNKNOWN)
           return
         }
-        this.manifest = patched
-        console.info('[Flash] Using the true black bootloader', patched.find((image) => image.name === 'xbl').hash)
+        console.info('[Flash] Loaded manifest', this.manifest)
+
+        if (trueBlack) {
+          const patched = DEVICE_NAMES[deviceType] === 'mici' ? withTrueBlackXbl(this.manifest, config.trueBlackXbl) : null
+          if (!patched) {
+            console.error('[Flash] No true black bootloader for this AGNOS version')
+            this.#setConnected(false)
+            this.#setError(ErrorCode.TRUE_BLACK_UNAVAILABLE)
+            return
+          }
+          this.manifest = patched
+          console.info('[Flash] Using the true black bootloader', patched.find((image) => image.name === 'xbl').hash)
+        }
       }
 
     } catch (err) {
@@ -399,7 +408,7 @@ export class FlashManager {
     this.#setSerial(serialNum)
 
     // Make sure the manifest can flash this device's storage before anything is written
-    if (!this.manifest.some((image) => !image.gpt && image.name === this.#userdataImage)) {
+    if (!bootloaderOnly && !this.manifest.some((image) => !image.gpt && image.name === this.#userdataImage)) {
       console.error(`[Flash] Manifest has no userdata image "${this.#userdataImage}"`)
       this.#setError(ErrorCode.INCOMPATIBLE_VERSION)
     }
@@ -501,9 +510,7 @@ export class FlashManager {
         const blob = await this.imageManager.getImage(image)
         if (image.verifySha256) {
           this.#setMessage(`Verifying ${image.name}`)
-          const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer()))
-          const hex = Array.from(digest, (b) => b.toString(16).padStart(2, '0')).join('')
-          if (hex !== image.verifySha256) throw new Error(`${image.name} does not match its expected hash`)
+          if (await sha256Hex(await blob.arrayBuffer()) !== image.verifySha256) throw new Error(`${image.name} does not match its expected hash`)
         }
         onDownload(1.0)
 
@@ -525,6 +532,66 @@ export class FlashManager {
       console.error(err)
       this.#setError(ErrorCode.FLASH_SYSTEM_FAILED)
     }
+  }
+
+  /**
+   * Rewrite only the comma four bootloader (xbl_a and xbl_b), with or without true black. Nothing else is written,
+   * no partition is erased and the active slot is unchanged. Both slots are read and identified before any write.
+   *
+   * @param {boolean} trueBlack
+   */
+  async #flashBootloaderOnly(trueBlack) {
+    this.#setStep(StepCode.FLASH_SYSTEM)
+    this.#setProgress(-1)
+    const slots = ['xbl_a', 'xbl_b']
+    try {
+      const plans = []
+      for (const name of slots) {
+        this.#setMessage(`Reading ${name}`)
+        const current = await sha256Hex(await readPartition(this.device, name, config.xblSize))
+        const plan = planXbl(current, trueBlack, config.trueBlackXbl)
+        console.info('[Flash]', name, current, plan ? `-> ${plan.hash}` : '(unknown)')
+        if (!plan) {
+          this.#setError(ErrorCode.TRUE_BLACK_UNAVAILABLE)
+          return
+        }
+        plans.push({ name, current, ...plan })
+      }
+
+      const images = new Map()
+      for (const { hash, url } of plans.filter((p) => p.current !== p.hash)) {
+        if (images.has(hash)) continue
+        this.#setMessage('Downloading xbl')
+        images.set(hash, await fetchVerifiedImage(url, hash))
+      }
+
+      for (const [i, { name, current, hash }] of plans.entries()) {
+        if (current === hash) {
+          console.info('[Flash]', name, 'already up to date')
+          continue
+        }
+        this.#setMessage(`Flashing ${name}`)
+        const data = images.get(hash)
+        if (!await this.device.flashBlob(name, new Blob([data]), (p) => this.#setProgress((i + p / data.length) / plans.length * 100), false)) {
+          throw new Error(`Flashing partition "${name}" failed`)
+        }
+        this.#setMessage(`Checking ${name}`)
+        if (await sha256Hex(await readPartition(this.device, name, config.xblSize)) !== hash) {
+          throw new Error(`${name} does not read back as written`)
+        }
+      }
+    } catch (err) {
+      console.error('[Flash] An error occurred while flashing the bootloader')
+      console.error(err)
+      this.#setError(ErrorCode.FLASH_SYSTEM_FAILED)
+      return
+    }
+
+    this.#setStep(StepCode.FINALIZING)
+    this.#setMessage('Rebooting')
+    await this.device.reset()
+    this.#setConnected(false)
+    this.#setStep(StepCode.DONE)
   }
 
   async #finalize() {
@@ -550,12 +617,17 @@ export class FlashManager {
    * @param {string} selectedDevice device chosen in the device picker, one of {@link DeviceType}
    * @param {string|null} [agnosVersion] AGNOS version to flash, or null for the latest release
    * @param {boolean} [trueBlack] flash the comma four bootloader with the true black panel bit
+   * @param {boolean} [bootloaderOnly] only rewrite the comma four bootloader, keeping everything else on the device
    */
-  async start(selectedDevice, agnosVersion = null, trueBlack = false) {
+  async start(selectedDevice, agnosVersion = null, trueBlack = false, bootloaderOnly = false) {
     if (this.step !== StepCode.READY) return
-    await this.#connect(selectedDevice, agnosVersion, trueBlack)
+    await this.#connect(selectedDevice, agnosVersion, trueBlack, bootloaderOnly)
     // Check if connection was cancelled (step went back to READY) or failed
     if (this.step === StepCode.READY || this.error !== ErrorCode.NONE) return
+    if (bootloaderOnly) {
+      await this.#flashBootloaderOnly(trueBlack)
+      return
+    }
     let start = performance.now()
     await this.#repairPartitionTables()
     console.info(`Repaired partition tables in ${((performance.now() - start) / 1000).toFixed(2)}s`)

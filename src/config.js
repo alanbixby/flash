@@ -31,14 +31,18 @@ const config = {
   // comma four bootloaders (xbl) whose boot-logo panel init also sets the true black panel bit (FE05:2A = 01),
   // keyed by the stock xbl they replace. Every comma four AGNOS build so far ships one of these two stock images.
   // Built from the stock image by patch_xbl.py (true-black-prs/bootloader/tools); `hash` is the unpacked image's sha256.
+  // Stock and patched images are all XBL_SIZE bytes.
+  xblSize: 3282256,
   trueBlackXbl: {
     // AGNOS 18.1.1 and later
     e8acf2a9cc7f0ce84cb803bfea9477f765c0d7b4daf26048e59651b9e6a7bfbb: {
+      stockUrl: 'https://commadist.azureedge.net/agnosupdate/xbl-e8acf2a9cc7f0ce84cb803bfea9477f765c0d7b4daf26048e59651b9e6a7bfbb.img.xz',
       hash: '33e1fbeb3514f0f43af8d93ed68e906cf0324ee075ad5a69d79b58037f49e166',
       url: '/true-black/xbl-33e1fbeb3514f0f43af8d93ed68e906cf0324ee075ad5a69d79b58037f49e166.img.xz',
     },
     // AGNOS 15.1 to 18.1
     dd45c0febdf0e022dab82ed0219370a86e8e6c0dfabfe29f3dab7eb1174d6bc6: {
+      stockUrl: 'https://commadist.azureedge.net/agnosupdate/xbl-dd45c0febdf0e022dab82ed0219370a86e8e6c0dfabfe29f3dab7eb1174d6bc6.img.xz',
       hash: 'ea6fc8c1d1431939f62b76cc64989a33739da1eac91e4621eb58fb237fa1e155',
       url: '/true-black/xbl-ea6fc8c1d1431939f62b76cc64989a33739da1eac91e4621eb58fb237fa1e155.img.xz',
     },

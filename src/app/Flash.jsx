@@ -51,7 +51,7 @@ const originalConsole = { log: console.log, warn: console.warn, error: console.e
 })
 
 // Debug info component for error reporting
-function DebugInfo({ error, step, selectedDevice, agnosVersion, trueBlack, serial, message, onClose }) {
+function DebugInfo({ error, step, selectedDevice, agnosVersion, trueBlack, bootloaderOnly, serial, message, onClose }) {
   const [copied, setCopied] = useState(false)
 
   const getDebugReport = () => {
@@ -88,7 +88,7 @@ function DebugInfo({ error, step, selectedDevice, agnosVersion, trueBlack, seria
     return `## Bug Report - flash.bxb.gg (unofficial build of flash.comma.ai)
 
 **Device:** ${deviceName}
-**AGNOS:** ${agnosVersion || 'latest'}${trueBlack ? ' (true black bootloader)' : ''}
+**AGNOS:** ${bootloaderOnly ? 'installed (bootloader only)' : agnosVersion || 'latest'}${trueBlack ? ' (true black bootloader)' : ''}
 **Serial:** ${serial || 'N/A'}
 **Error:** ${errorName}
 **Step:** ${stepName}
@@ -268,7 +268,7 @@ const errors = {
   },
   [ErrorCode.TRUE_BLACK_UNAVAILABLE]: {
     status: 'True black not available',
-    description: 'There is no true black bootloader for this AGNOS version yet. Nothing was written. Unplug your device and start over with true black turned off, or with a different version.',
+    description: 'There is no true black bootloader for this AGNOS version, or the bootloader on the device is not one this flasher recognizes. Nothing was written. Unplug your device and start over with true black turned off, or with a different version.',
     icon: deviceExclamation,
   },
 }
@@ -581,6 +581,8 @@ function DevicePicker({ onSelect }) {
   const [agnosVersion, setAgnosVersion] = useState(null) // null = latest
   const [showAll, setShowAll] = useState(false) // also list nightly builds that no tracked fork uses
   const [trueBlack, setTrueBlack] = useState(false) // comma four only: bootloader with the true black panel bit
+  const [bootloaderOnly, setBootloaderOnly] = useState(false) // comma four only: rewrite just the bootloader, keep data
+  const isFour = selected === DeviceType.COMMA_4
   const agnosVersions = selected ? getAgnosVersions(selected, showAll) : []
   const isListed = (deviceType, all) => getAgnosVersions(deviceType, all).some((v) => v.version === agnosVersion)
 
@@ -634,7 +636,7 @@ function DevicePicker({ onSelect }) {
           id="agnos-version"
           value={agnosVersion ?? ''}
           onChange={(e) => setAgnosVersion(e.target.value || null)}
-          disabled={!selected}
+          disabled={!selected || (isFour && bootloaderOnly)}
           className="w-full sm:w-[30rem] max-w-full px-3 py-2 text-base rounded-lg border-2 border-gray-300 bg-white enabled:hover:border-gray-400 focus:outline-none focus:border-[#51ff00] disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
         >
           <option value="">Latest (recommended)</option>
@@ -643,7 +645,7 @@ function DevicePicker({ onSelect }) {
         <button
           type="button"
           onClick={toggleShowAll}
-          disabled={!selected}
+          disabled={!selected || (isFour && bootloaderOnly)}
           title="Nightly AGNOS builds from openpilot master, between releases"
           className="text-sm text-blue-500 hover:underline whitespace-nowrap disabled:text-gray-400 disabled:no-underline disabled:cursor-not-allowed"
         >
@@ -669,8 +671,28 @@ function DevicePicker({ onSelect }) {
         </label>
       )}
 
+      {isFour && (
+        <label className="flex items-start gap-3 w-full sm:w-[38rem] max-w-full text-left cursor-pointer">
+          <input
+            type="checkbox"
+            checked={bootloaderOnly}
+            onChange={(e) => setBootloaderOnly(e.target.checked)}
+            className="mt-1.5 h-4 w-4 accent-[#51ff00]"
+          />
+          <span>
+            <span className="text-lg">Only update the bootloader <span className="text-sm text-gray-500">(keeps your data)</span></span>
+            <span className="block text-sm text-gray-600">
+              {trueBlack
+                ? 'Writes only the true black bootloader. Your installed software, settings and drives stay as they are.'
+                : 'Writes only the stock bootloader, undoing true black. Your installed software, settings and drives stay as they are.'}
+              {' '}Works with whatever AGNOS version is installed.
+            </span>
+          </span>
+        </label>
+      )}
+
       <button
-        onClick={() => selected && onSelect(selected, agnosVersion, selected === DeviceType.COMMA_4 && trueBlack)}
+        onClick={() => selected && onSelect(selected, isFour && bootloaderOnly ? null : agnosVersion, isFour && trueBlack, isFour && bootloaderOnly)}
         disabled={!selected}
         className={`px-8 py-3 text-xl font-semibold rounded-full transition-colors ${
           selected
@@ -715,6 +737,7 @@ export default function Flash() {
   const [selectedDevice, setSelectedDevice] = useState(null)
   const [agnosVersion, setAgnosVersion] = useState(null) // null = latest
   const [trueBlack, setTrueBlack] = useState(false)
+  const [bootloaderOnly, setBootloaderOnly] = useState(false)
   const [wizardScreen, setWizardScreen] = useState('landing') // 'landing', 'device', 'zadig', 'connect', 'unbind', 'webusb', 'flash'
 
   const qdlManager = useRef(null)
@@ -769,10 +792,11 @@ export default function Flash() {
   }
 
   // Handle device selection
-  const handleDeviceSelect = (deviceType, version, withTrueBlack) => {
+  const handleDeviceSelect = (deviceType, version, withTrueBlack, onlyBootloader) => {
     setSelectedDevice(deviceType)
     setAgnosVersion(version)
     setTrueBlack(withTrueBlack)
+    setBootloaderOnly(onlyBootloader)
     if (isWindows) {
       setWizardScreen('zadig')
     } else {
@@ -802,7 +826,7 @@ export default function Flash() {
 
   // Handle WebUSB connect button
   const handleWebUSBConnect = () => {
-    qdlManager.current?.start(selectedDevice, agnosVersion, trueBlack)
+    qdlManager.current?.start(selectedDevice, agnosVersion, trueBlack, bootloaderOnly)
   }
 
   // Handle going back in wizard
@@ -976,6 +1000,7 @@ export default function Flash() {
           selectedDevice={selectedDevice}
           agnosVersion={agnosVersion}
           trueBlack={trueBlack}
+          bootloaderOnly={bootloaderOnly}
           serial={serial}
           message={message}
           onClose={hideRetry ? () => setShowDebugInfo(false) : undefined}
