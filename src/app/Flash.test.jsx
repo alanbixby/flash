@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, expect, test, vi } from 'vitest'
 
 import Flash from './Flash'
+import catalog from '../agnos-catalog.json'
 
 // Fake device, downloads and telemetry so the wizard can run without hardware
 const fake = vi.hoisted(() => ({
@@ -11,6 +12,7 @@ const fake = vi.hoisted(() => ({
   finishConnect: null,
   failConnect: null,
   getManifest: vi.fn(),
+  resolveFork: vi.fn(),
   repairGpt: vi.fn(async () => true),
   eraseLun: vi.fn(async () => true),
 }))
@@ -51,7 +53,8 @@ vi.mock('../utils/image', async () => {
   return { useImageManager }
 })
 vi.mock('../utils/platform', () => ({ isLinux: false, isWindows: false }))
-vi.mock('../utils/manifest', () => ({ getManifest: fake.getManifest }))
+vi.mock('../utils/manifest', async (importOriginal) => ({ ...await importOriginal(), getManifest: fake.getManifest }))
+vi.mock('../utils/fork', async (importOriginal) => ({ ...await importOriginal(), resolveFork: fake.resolveFork }))
 vi.mock('posthog-js', () => ({ default: { capture: vi.fn() } }))
 vi.mock('@sentry/react', () => ({ captureMessage: vi.fn() }))
 
@@ -63,6 +66,7 @@ beforeEach(() => {
     { name: 'gpt_main_0', size: 1, gpt: { lun: 0 } },
     { name: 'userdata_89', size: 1, gpt: null },
   ])
+  fake.resolveFork.mockReset()
   fake.repairGpt.mockClear()
   fake.eraseLun.mockClear()
   vi.stubGlobal('Worker', class {})
@@ -205,4 +209,64 @@ test('switching device keeps a version both support and drops one it does not', 
   chooseVersion('12.8')
   click(/comma four/)
   expect(screen.getByLabelText('AGNOS version')).toHaveValue('')
+})
+
+// StarPilot's boot chain, which comma shipped for the comma four
+const STARPILOT_CHAIN = catalog.bootChains.find((chain) => chain.devices.includes('mici') && chain.abl.startsWith('29fd7ed1'))
+function forkBranch(chain = STARPILOT_CHAIN) {
+  const image = (name, extra = {}) => ({ name, size: 1, sparse: false, has_ab: false, hash_raw: 'a'.repeat(64), url: `https://x/${name}.img.xz`, ...extra })
+  return {
+    host: 'gitlab', repo: 'StarPilotHQ/starpilot', branch: 'stable', commit: '7e622f1f01ca49817ef128b9b7545f2ca604b1d5', version: '20.6.1',
+    manifestUrl: 'https://gitlab.com/x/all-partitions.json',
+    images: [
+      image('gpt_main_0', { gpt: { lun: 0 } }),
+      ...['xbl', 'xbl_config', 'abl', 'aop', 'devcfg'].map((name) => image(name, { hash_raw: chain[name], has_ab: true })),
+      image('userdata_89'),
+    ],
+  }
+}
+const typeFork = (value) => fireEvent.change(screen.getByLabelText('Fork branch'), { target: { value } })
+
+test("flashes the AGNOS a fork branch runs, instead of a listed version", async () => {
+  fake.resolveFork.mockResolvedValue(forkBranch())
+  await openDevicePicker()
+  click(/comma four/)
+  typeFork('gitlab.com/StarPilotHQ/starpilot@stable')
+  expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled() // not checked yet
+  click('Check')
+  expect(await screen.findByText(/runs AGNOS 20\.6\.1\. Flashes that version \(commit 7e622f1\)/)).toBeVisible()
+  expect(fake.resolveFork).toHaveBeenCalledWith({ host: 'gitlab', repo: 'StarPilotHQ/starpilot', branch: 'stable' })
+  expect(screen.getByLabelText('AGNOS version')).toBeDisabled()
+
+  click('Next') // device picker
+  click('Next') // connect instructions
+  clickConnect()
+  await act(async () => fake.finishConnect())
+  await waitFor(() => expect(fake.eraseLun).toHaveBeenCalledTimes(6))
+  expect(fake.getManifest).not.toHaveBeenCalled()
+  expect(screen.getByText('· AGNOS 20.6.1 (StarPilotHQ/starpilot@stable)')).toBeVisible()
+})
+
+test("won't continue with a fork whose bootloaders comma never shipped for the device", async () => {
+  fake.resolveFork.mockResolvedValue(forkBranch({ ...STARPILOT_CHAIN, abl: 'f'.repeat(64) }))
+  await openDevicePicker()
+  click(/comma four/)
+  typeFork('gitlab.com/StarPilotHQ/starpilot@stable')
+  click('Check')
+  expect(await screen.findByText(/bootloaders aren't ones comma shipped for this device/)).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled()
+})
+
+test('shows why a fork branch could not be read, and editing it needs a new check', async () => {
+  fake.resolveFork.mockRejectedValue(new Error("Can't find branch nope in StarPilotHQ/starpilot (it must be public)"))
+  await openDevicePicker()
+  click(/comma four/)
+  typeFork('gitlab.com/StarPilotHQ/starpilot@nope')
+  click('Check')
+  expect(await screen.findByText(/Can't find branch nope/)).toBeVisible()
+
+  fake.resolveFork.mockResolvedValue(forkBranch())
+  typeFork('gitlab.com/StarPilotHQ/starpilot@stable')
+  expect(screen.getByText(/Press Check/)).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled()
 })

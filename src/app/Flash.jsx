@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
 
-import { FlashManager, StepCode, ErrorCode, DeviceType, getAgnosVersions } from '../utils/manager'
+import { FlashManager, StepCode, ErrorCode, DeviceType, PICKER_DEVICES, getAgnosVersions } from '../utils/manager'
+import { isKnownBootChain, parseForkSource, resolveFork } from '../utils/fork'
 import { useImageManager } from '../utils/image'
 import { isLinux, isWindows } from '../utils/platform'
 import config from '../config'
@@ -51,7 +52,7 @@ const originalConsole = { log: console.log, warn: console.warn, error: console.e
 })
 
 // Debug info component for error reporting
-function DebugInfo({ error, step, selectedDevice, agnosVersion, trueBlack, bootloaderOnly, serial, message, onClose }) {
+function DebugInfo({ error, step, selectedDevice, agnosVersion, fork, trueBlack, bootloaderOnly, serial, message, onClose }) {
   const [copied, setCopied] = useState(false)
 
   const getDebugReport = () => {
@@ -88,7 +89,7 @@ function DebugInfo({ error, step, selectedDevice, agnosVersion, trueBlack, bootl
     return `## Bug Report - flash.bxb.gg (unofficial build of flash.comma.ai)
 
 **Device:** ${deviceName}
-**AGNOS:** ${bootloaderOnly ? 'installed (bootloader only)' : agnosVersion || 'latest'}${trueBlack ? ' (true black bootloader)' : ''}
+**AGNOS:** ${bootloaderOnly ? 'installed (bootloader only)' : fork ? `${fork.version} from ${fork.host} ${fork.repo}@${fork.branch} (${fork.commit.slice(0, 7)})` : agnosVersion || 'latest'}${trueBlack ? ' (true black bootloader)' : ''}
 **Serial:** ${serial || 'N/A'}
 **Error:** ${errorName}
 **Step:** ${stepName}
@@ -266,6 +267,11 @@ const errors = {
     description: 'The connected device is not the one you selected. Unplug your device and start over, choosing the device you are flashing.',
     icon: deviceQuestion,
   },
+  [ErrorCode.FORK_BOOT_CHAIN]: {
+    status: 'Fork not supported on this device',
+    description: "This fork's AGNOS uses bootloaders comma never shipped for this device, so it may not start. Nothing was written. Unplug your device and start over with a different branch or AGNOS version.",
+    icon: deviceExclamation,
+  },
   [ErrorCode.TRUE_BLACK_UNAVAILABLE]: {
     status: 'True black not available',
     description: 'There is no true black bootloader for this AGNOS version, or the bootloader on the device is not one this flasher recognizes. Nothing was written. Unplug your device and start over with true black turned off, or with a different version.',
@@ -289,7 +295,7 @@ function LinearProgress({ value, barColor }) {
 }
 
 
-function DeviceState({ serial, agnosVersion, trueBlack }) {
+function DeviceState({ serial, agnosVersion, fork, trueBlack }) {
   return (
     <div className="mt-8 p-3 px-4 border border-gray-200 bg-white text-black rounded-md flex flex-row items-center gap-2">
       <svg
@@ -305,7 +311,9 @@ function DeviceState({ serial, agnosVersion, trueBlack }) {
        />
       </svg>
       <span className="font-mono">Device serial: {serial || 'unknown'}</span>
-      {agnosVersion && <span className="font-mono text-gray-500">· AGNOS {agnosVersion}</span>}
+      {fork
+        ? <span className="font-mono text-gray-500">· AGNOS {fork.version} ({fork.repo}@{fork.branch})</span>
+        : agnosVersion && <span className="font-mono text-gray-500">· AGNOS {agnosVersion}</span>}
       {trueBlack && <span className="font-mono text-gray-500">· true black</span>}
     </div>
   )
@@ -582,6 +590,8 @@ function DevicePicker({ onSelect }) {
   const [showAll, setShowAll] = useState(false) // also list nightly builds that no tracked fork uses
   const [trueBlack, setTrueBlack] = useState(false) // comma four only: bootloader with the true black panel bit and -3.5 V IBB
   const [bootloaderOnly, setBootloaderOnly] = useState(false) // comma four only: rewrite just the bootloader, keep data
+  const [forkInput, setForkInput] = useState('') // optional fork branch whose AGNOS to flash instead
+  const [forkCheck, setForkCheck] = useState({ status: 'idle' }) // idle | checking | ok (fork) | error (message), for `input`
   const isFour = selected === DeviceType.COMMA_4
   const agnosVersions = selected ? getAgnosVersions(selected, showAll) : []
   const isListed = (deviceType, all) => getAgnosVersions(deviceType, all).some((v) => v.version === agnosVersion)
@@ -591,6 +601,38 @@ function DevicePicker({ onSelect }) {
     // Go back to the latest release if the chosen version isn't available for this device
     if (!isListed(deviceType, showAll)) setAgnosVersion(null)
   }
+
+  const forkText = forkInput.trim()
+  const useFork = Boolean(forkText) && !(isFour && bootloaderOnly)
+  const check = forkCheck.input === forkText ? forkCheck : { status: 'idle' }
+  const fork = check.status === 'ok' ? check.fork : null
+  const forkFits = fork && (PICKER_DEVICES[selected] ?? []).some((device) => isKnownBootChain(fork.images, device))
+  const forkHasTrueBlack = fork && Boolean(config.trueBlackXbl[fork.images.find((image) => image.name === 'xbl')?.hash_raw])
+  const forkReady = fork && forkFits && (!(isFour && trueBlack) || forkHasTrueBlack)
+  const canContinue = Boolean(selected) && (!useFork || forkReady)
+
+  const checkFork = async () => {
+    const input = forkText
+    if (!input) return
+    setForkCheck({ status: 'checking', input })
+    try {
+      const resolved = await resolveFork(parseForkSource(input))
+      setForkCheck((current) => (current.input === input ? { status: 'ok', input, fork: resolved } : current))
+    } catch (err) {
+      setForkCheck((current) => (current.input === input ? { status: 'error', input, message: err.message } : current))
+    }
+  }
+
+  const forkStatus = (() => {
+    if (!forkText) return { text: 'A GitHub or GitLab branch, like owner/repo@branch. Flashes the AGNOS version that branch runs, instead of the one above.' }
+    if (check.status === 'idle') return { text: 'Press Check to look up the AGNOS version this branch runs.' }
+    if (check.status === 'checking') return { text: 'Checking…' }
+    if (check.status === 'error') return { text: check.message, error: true }
+    const what = `${fork.repo}@${fork.branch} runs AGNOS ${fork.version}`
+    if (!forkFits) return { text: `${what}, but its bootloaders aren't ones comma shipped for this device.`, error: true }
+    if (isFour && trueBlack && !forkHasTrueBlack) return { text: `${what}, which has no true black bootloader. Turn true black off to flash it.`, error: true }
+    return { text: `${what}. Flashes that version (commit ${fork.commit.slice(0, 7)}).`, ok: true }
+  })()
 
   const toggleShowAll = () => {
     if (showAll && !isListed(selected, false)) setAgnosVersion(null)
@@ -636,7 +678,7 @@ function DevicePicker({ onSelect }) {
           id="agnos-version"
           value={agnosVersion ?? ''}
           onChange={(e) => setAgnosVersion(e.target.value || null)}
-          disabled={!selected || (isFour && bootloaderOnly)}
+          disabled={!selected || (isFour && bootloaderOnly) || useFork}
           className="w-full sm:w-[30rem] max-w-full px-3 py-2 text-base rounded-lg border-2 border-gray-300 bg-white enabled:hover:border-gray-400 focus:outline-none focus:border-[#51ff00] disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
         >
           <option value="">Latest (recommended)</option>
@@ -645,12 +687,46 @@ function DevicePicker({ onSelect }) {
         <button
           type="button"
           onClick={toggleShowAll}
-          disabled={!selected || (isFour && bootloaderOnly)}
+          disabled={!selected || (isFour && bootloaderOnly) || useFork}
           title="Nightly AGNOS builds from openpilot master, between releases"
           className="text-sm text-blue-500 hover:underline whitespace-nowrap disabled:text-gray-400 disabled:no-underline disabled:cursor-not-allowed"
         >
           {showAll ? 'Fewer versions' : 'More versions'}
         </button>
+      </div>
+
+      <div className="flex flex-col items-center gap-1 w-full sm:w-auto">
+        <div className="flex flex-col sm:flex-row items-center gap-2 sm:gap-3 w-full sm:w-auto">
+          <label htmlFor="fork-branch" className="text-lg text-gray-600 whitespace-nowrap">Fork branch</label>
+          <input
+            id="fork-branch"
+            list="fork-presets"
+            value={forkInput}
+            onChange={(e) => setForkInput(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && checkFork()}
+            disabled={!selected || (isFour && bootloaderOnly)}
+            placeholder="optional, e.g. gitlab.com/StarPilotHQ/starpilot@stable"
+            spellCheck={false}
+            autoCapitalize="off"
+            className="w-full sm:w-[30rem] max-w-full px-3 py-2 text-base rounded-lg border-2 border-gray-300 bg-white enabled:hover:border-gray-400 focus:outline-none focus:border-[#51ff00] disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+          />
+          <button
+            type="button"
+            onClick={checkFork}
+            disabled={!useFork || check.status === 'checking'}
+            className="text-sm text-blue-500 hover:underline whitespace-nowrap disabled:text-gray-400 disabled:no-underline disabled:cursor-not-allowed"
+          >
+            Check
+          </button>
+          <datalist id="fork-presets">
+            {config.forkPresets.map((preset) => <option key={preset.source} value={preset.source}>{preset.name}</option>)}
+          </datalist>
+        </div>
+        {selected && !(isFour && bootloaderOnly) && (
+          <p role="status" className={`w-full sm:w-[38rem] max-w-full text-sm text-center ${forkStatus.error ? 'text-red-600' : forkStatus.ok ? 'text-green-700' : 'text-gray-500'}`}>
+            {forkStatus.text}
+          </p>
+        )}
       </div>
 
       {selected === DeviceType.COMMA_4 && (
@@ -692,10 +768,10 @@ function DevicePicker({ onSelect }) {
       )}
 
       <button
-        onClick={() => selected && onSelect(selected, isFour && bootloaderOnly ? null : agnosVersion, isFour && trueBlack, isFour && bootloaderOnly)}
-        disabled={!selected}
+        onClick={() => canContinue && onSelect(selected, isFour && bootloaderOnly ? null : agnosVersion, isFour && trueBlack, isFour && bootloaderOnly, useFork ? fork : null)}
+        disabled={!canContinue}
         className={`px-8 py-3 text-xl font-semibold rounded-full transition-colors ${
-          selected
+          canContinue
             ? 'bg-[#51ff00] hover:bg-[#45e000] active:bg-[#3acc00] text-black'
             : 'bg-gray-300 text-gray-500 cursor-not-allowed'
         }`}
@@ -736,6 +812,7 @@ export default function Flash() {
   const [serial, setSerial] = useState(null)
   const [selectedDevice, setSelectedDevice] = useState(null)
   const [agnosVersion, setAgnosVersion] = useState(null) // null = latest
+  const [fork, setFork] = useState(null) // resolved fork branch whose AGNOS to flash, instead of agnosVersion
   const [trueBlack, setTrueBlack] = useState(false)
   const [bootloaderOnly, setBootloaderOnly] = useState(false)
   const [wizardScreen, setWizardScreen] = useState('landing') // 'landing', 'device', 'zadig', 'connect', 'unbind', 'webusb', 'flash'
@@ -792,9 +869,10 @@ export default function Flash() {
   }
 
   // Handle device selection
-  const handleDeviceSelect = (deviceType, version, withTrueBlack, onlyBootloader) => {
+  const handleDeviceSelect = (deviceType, version, withTrueBlack, onlyBootloader, forkBranch) => {
     setSelectedDevice(deviceType)
     setAgnosVersion(version)
+    setFork(forkBranch)
     setTrueBlack(withTrueBlack)
     setBootloaderOnly(onlyBootloader)
     if (isWindows) {
@@ -826,7 +904,7 @@ export default function Flash() {
 
   // Handle WebUSB connect button
   const handleWebUSBConnect = () => {
-    qdlManager.current?.start(selectedDevice, agnosVersion, trueBlack, bootloaderOnly)
+    qdlManager.current?.start(selectedDevice, agnosVersion, trueBlack, bootloaderOnly, fork)
   }
 
   // Handle going back in wizard
@@ -837,6 +915,7 @@ export default function Flash() {
       setWizardScreen('device')
       setSelectedDevice(null)
       setAgnosVersion(null)
+      setFork(null)
     } else if (stepName === 'Driver') {
       setWizardScreen('zadig')
     } else if (stepName === 'Connect') {
@@ -992,13 +1071,14 @@ export default function Flash() {
           Retry
         </button>
       )}
-      {connected && <DeviceState serial={serial} agnosVersion={agnosVersion} trueBlack={trueBlack} />}
+      {connected && <DeviceState serial={serial} agnosVersion={agnosVersion} fork={fork} trueBlack={trueBlack} />}
       {error !== ErrorCode.NONE && (!hideRetry || showDebugInfo) && (
         <DebugInfo
           error={error}
           step={step}
           selectedDevice={selectedDevice}
           agnosVersion={agnosVersion}
+          fork={fork}
           trueBlack={trueBlack}
           bootloaderOnly={bootloaderOnly}
           serial={serial}

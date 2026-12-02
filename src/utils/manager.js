@@ -1,7 +1,8 @@
 import { qdlDevice } from '@commaai/qdl'
 import { usbClass } from '@commaai/qdl/usblib'
 
-import { getManifest, withTrueBlackXbl } from './manifest'
+import { getManifest, ManifestImage, withTrueBlackXbl } from './manifest'
+import { isKnownBootChain } from './fork'
 import { fetchVerifiedImage, planXbl, readPartition, sha256Hex } from './true-black'
 import config from '../config'
 import catalog from '../agnos-catalog.json'
@@ -47,6 +48,7 @@ export const ErrorCode = {
   INCOMPATIBLE_VERSION: 9,
   WRONG_DEVICE: 10,
   TRUE_BLACK_UNAVAILABLE: 11,
+  FORK_BOOT_CHAIN: 12,
 }
 
 // Device types reported over QDL
@@ -57,7 +59,7 @@ const DEVICE_NAMES = {
 }
 
 // Devices covered by each option in the device picker
-const PICKER_DEVICES = {
+export const PICKER_DEVICES = {
   [DeviceType.COMMA_3]: ['tici', 'tizi'],
   [DeviceType.COMMA_4]: ['mici'],
 }
@@ -296,8 +298,9 @@ export class FlashManager {
    * @param {string|null} agnosVersion
    * @param {boolean} trueBlack flash the comma four bootloader with the true black panel bit and voltage
    * @param {boolean} bootloaderOnly only rewrite the comma four bootloader, keeping everything else
+   * @param {import('./fork').Fork|null} fork flash the AGNOS this fork branch uses instead of agnosVersion
    */
-  async #connect(selectedDevice, agnosVersion, trueBlack, bootloaderOnly) {
+  async #connect(selectedDevice, agnosVersion, trueBlack, bootloaderOnly, fork) {
     this.#setStep(StepCode.CONNECTING)
     this.#setProgress(-1)
 
@@ -331,7 +334,7 @@ export class FlashManager {
 
     try {
       const deviceType = await this.device.getDeviceType()
-      this.manifestUrl = getManifestUrl(deviceType, agnosVersion)
+      this.manifestUrl = fork ? fork.manifestUrl : getManifestUrl(deviceType, agnosVersion)
       if (!PICKER_DEVICES[selectedDevice]?.includes(DEVICE_NAMES[deviceType])) {
         console.error(`[Flash] Device type ${deviceType} is not the selected ${selectedDevice}`)
         this.#setError(ErrorCode.WRONG_DEVICE)
@@ -351,7 +354,7 @@ export class FlashManager {
         console.info('[Flash] Using manifest', this.manifestUrl)
 
         try {
-          this.manifest = await getManifest(this.manifestUrl)
+          this.manifest = fork ? fork.images.map((image) => new ManifestImage(image)) : await getManifest(this.manifestUrl)
           if (this.manifest.length === 0) {
             throw new Error('Manifest is empty')
           }
@@ -363,6 +366,14 @@ export class FlashManager {
           return
         }
         console.info('[Flash] Loaded manifest', this.manifest)
+
+        // A fork's AGNOS must boot with a boot chain comma shipped for this device
+        if (fork && !isKnownBootChain(this.manifest, DEVICE_NAMES[deviceType])) {
+          console.error(`[Flash] ${fork.repo}@${fork.branch}: boot chain is not one comma shipped for ${DEVICE_NAMES[deviceType]}`)
+          this.#setConnected(false)
+          this.#setError(ErrorCode.FORK_BOOT_CHAIN)
+          return
+        }
 
         if (trueBlack) {
           const patched = DEVICE_NAMES[deviceType] === 'mici' ? withTrueBlackXbl(this.manifest, config.trueBlackXbl) : null
@@ -618,10 +629,11 @@ export class FlashManager {
    * @param {string|null} [agnosVersion] AGNOS version to flash, or null for the latest release
    * @param {boolean} [trueBlack] flash the comma four bootloader with the true black panel bit and voltage
    * @param {boolean} [bootloaderOnly] only rewrite the comma four bootloader, keeping everything else on the device
+   * @param {import('./fork').Fork|null} [fork] flash the AGNOS this fork branch uses (resolveFork) instead of agnosVersion
    */
-  async start(selectedDevice, agnosVersion = null, trueBlack = false, bootloaderOnly = false) {
+  async start(selectedDevice, agnosVersion = null, trueBlack = false, bootloaderOnly = false, fork = null) {
     if (this.step !== StepCode.READY) return
-    await this.#connect(selectedDevice, agnosVersion, trueBlack, bootloaderOnly)
+    await this.#connect(selectedDevice, agnosVersion, trueBlack, bootloaderOnly, bootloaderOnly ? null : fork)
     // Check if connection was cancelled (step went back to READY) or failed
     if (this.step === StepCode.READY || this.error !== ErrorCode.NONE) return
     if (bootloaderOnly) {

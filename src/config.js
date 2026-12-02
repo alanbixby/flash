@@ -20,6 +20,11 @@ const config = {
   ],
   // Fork branches whose AGNOS version is shown next to that version in the picker, for the picker
   // options covering `devices`. scripts/update-agnos-catalog.mjs looks the versions up on a schedule.
+  // Suggestions for the device picker's fork branch field (any public GitHub or GitLab branch works)
+  forkPresets: [
+    { name: 'StarPilot stable', source: 'gitlab.com/StarPilotHQ/starpilot@stable' },
+    { name: 'StarPilot testing', source: 'gitlab.com/StarPilotHQ/starpilot@testing' },
+  ],
   trackedBranches: [
     { fork: 'sunnypilot', name: 'release', repo: 'sunnypilot/sunnypilot', branch: 'release-tizi', devices: ['tizi'] },
     { fork: 'sunnypilot', name: 'release', repo: 'sunnypilot/sunnypilot', branch: 'release-mici', devices: ['mici'] },
