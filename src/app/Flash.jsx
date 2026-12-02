@@ -51,7 +51,7 @@ const originalConsole = { log: console.log, warn: console.warn, error: console.e
 })
 
 // Debug info component for error reporting
-function DebugInfo({ error, step, selectedDevice, agnosVersion, serial, message, onClose }) {
+function DebugInfo({ error, step, selectedDevice, agnosVersion, trueBlack, serial, message, onClose }) {
   const [copied, setCopied] = useState(false)
 
   const getDebugReport = () => {
@@ -88,7 +88,7 @@ function DebugInfo({ error, step, selectedDevice, agnosVersion, serial, message,
     return `## Bug Report - flash.bxb.gg (unofficial build of flash.comma.ai)
 
 **Device:** ${deviceName}
-**AGNOS:** ${agnosVersion || 'latest'}
+**AGNOS:** ${agnosVersion || 'latest'}${trueBlack ? ' (true black bootloader)' : ''}
 **Serial:** ${serial || 'N/A'}
 **Error:** ${errorName}
 **Step:** ${stepName}
@@ -266,6 +266,11 @@ const errors = {
     description: 'The connected device is not the one you selected. Unplug your device and start over, choosing the device you are flashing.',
     icon: deviceQuestion,
   },
+  [ErrorCode.TRUE_BLACK_UNAVAILABLE]: {
+    status: 'True black not available',
+    description: 'There is no true black bootloader for this AGNOS version yet. Nothing was written. Unplug your device and start over with true black turned off, or with a different version.',
+    icon: deviceExclamation,
+  },
 }
 
 // Note: qcserial unbind hint is added dynamically in the component based on device type
@@ -284,7 +289,7 @@ function LinearProgress({ value, barColor }) {
 }
 
 
-function DeviceState({ serial, agnosVersion }) {
+function DeviceState({ serial, agnosVersion, trueBlack }) {
   return (
     <div className="mt-8 p-3 px-4 border border-gray-200 bg-white text-black rounded-md flex flex-row items-center gap-2">
       <svg
@@ -301,6 +306,7 @@ function DeviceState({ serial, agnosVersion }) {
       </svg>
       <span className="font-mono">Device serial: {serial || 'unknown'}</span>
       {agnosVersion && <span className="font-mono text-gray-500">· AGNOS {agnosVersion}</span>}
+      {trueBlack && <span className="font-mono text-gray-500">· true black</span>}
     </div>
   )
 }
@@ -574,6 +580,7 @@ function DevicePicker({ onSelect }) {
   const [selected, setSelected] = useState(null)
   const [agnosVersion, setAgnosVersion] = useState(null) // null = latest
   const [showAll, setShowAll] = useState(false) // also list nightly builds that no tracked fork uses
+  const [trueBlack, setTrueBlack] = useState(false) // comma four only: bootloader with the true black panel bit
   const agnosVersions = selected ? getAgnosVersions(selected, showAll) : []
   const isListed = (deviceType, all) => getAgnosVersions(deviceType, all).some((v) => v.version === agnosVersion)
 
@@ -644,8 +651,26 @@ function DevicePicker({ onSelect }) {
         </button>
       </div>
 
+      {selected === DeviceType.COMMA_4 && (
+        <label className="flex items-start gap-3 w-full sm:w-[38rem] max-w-full text-left cursor-pointer">
+          <input
+            type="checkbox"
+            checked={trueBlack}
+            onChange={(e) => setTrueBlack(e.target.checked)}
+            className="mt-1.5 h-4 w-4 accent-[#51ff00]"
+          />
+          <span>
+            <span className="text-lg">True black display <span className="text-sm text-gray-500">(experimental)</span></span>
+            <span className="block text-sm text-gray-600">
+              Flashes a bootloader that turns off the red glow in black areas from the boot logo on. Lasts until an
+              AGNOS update replaces the bootloader. If the device won't start afterwards, flash again with this off.
+            </span>
+          </span>
+        </label>
+      )}
+
       <button
-        onClick={() => selected && onSelect(selected, agnosVersion)}
+        onClick={() => selected && onSelect(selected, agnosVersion, selected === DeviceType.COMMA_4 && trueBlack)}
         disabled={!selected}
         className={`px-8 py-3 text-xl font-semibold rounded-full transition-colors ${
           selected
@@ -689,6 +714,7 @@ export default function Flash() {
   const [serial, setSerial] = useState(null)
   const [selectedDevice, setSelectedDevice] = useState(null)
   const [agnosVersion, setAgnosVersion] = useState(null) // null = latest
+  const [trueBlack, setTrueBlack] = useState(false)
   const [wizardScreen, setWizardScreen] = useState('landing') // 'landing', 'device', 'zadig', 'connect', 'unbind', 'webusb', 'flash'
 
   const qdlManager = useRef(null)
@@ -743,9 +769,10 @@ export default function Flash() {
   }
 
   // Handle device selection
-  const handleDeviceSelect = (deviceType, version) => {
+  const handleDeviceSelect = (deviceType, version, withTrueBlack) => {
     setSelectedDevice(deviceType)
     setAgnosVersion(version)
+    setTrueBlack(withTrueBlack)
     if (isWindows) {
       setWizardScreen('zadig')
     } else {
@@ -775,7 +802,7 @@ export default function Flash() {
 
   // Handle WebUSB connect button
   const handleWebUSBConnect = () => {
-    qdlManager.current?.start(selectedDevice, agnosVersion)
+    qdlManager.current?.start(selectedDevice, agnosVersion, trueBlack)
   }
 
   // Handle going back in wizard
@@ -941,13 +968,14 @@ export default function Flash() {
           Retry
         </button>
       )}
-      {connected && <DeviceState serial={serial} agnosVersion={agnosVersion} />}
+      {connected && <DeviceState serial={serial} agnosVersion={agnosVersion} trueBlack={trueBlack} />}
       {error !== ErrorCode.NONE && (!hideRetry || showDebugInfo) && (
         <DebugInfo
           error={error}
           step={step}
           selectedDevice={selectedDevice}
           agnosVersion={agnosVersion}
+          trueBlack={trueBlack}
           serial={serial}
           message={message}
           onClose={hideRetry ? () => setShowDebugInfo(false) : undefined}

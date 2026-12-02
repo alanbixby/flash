@@ -1,7 +1,7 @@
 import { qdlDevice } from '@commaai/qdl'
 import { usbClass } from '@commaai/qdl/usblib'
 
-import { getManifest } from './manifest'
+import { getManifest, withTrueBlackXbl } from './manifest'
 import config from '../config'
 import catalog from '../agnos-catalog.json'
 import { createSteps, withProgress } from './progress'
@@ -45,6 +45,7 @@ export const ErrorCode = {
   FINALIZING_FAILED: 8,
   INCOMPATIBLE_VERSION: 9,
   WRONG_DEVICE: 10,
+  TRUE_BLACK_UNAVAILABLE: 11,
 }
 
 // Device types reported over QDL
@@ -292,8 +293,9 @@ export class FlashManager {
   /**
    * @param {string} selectedDevice one of {@link DeviceType}
    * @param {string|null} agnosVersion
+   * @param {boolean} trueBlack flash the comma four bootloader with the true black panel bit
    */
-  async #connect(selectedDevice, agnosVersion) {
+  async #connect(selectedDevice, agnosVersion, trueBlack) {
     this.#setStep(StepCode.CONNECTING)
     this.#setProgress(-1)
 
@@ -353,6 +355,18 @@ export class FlashManager {
         return
       }
       console.info('[Flash] Loaded manifest', this.manifest)
+
+      if (trueBlack) {
+        const patched = DEVICE_NAMES[deviceType] === 'mici' ? withTrueBlackXbl(this.manifest, config.trueBlackXbl) : null
+        if (!patched) {
+          console.error('[Flash] No true black bootloader for this AGNOS version')
+          this.#setConnected(false)
+          this.#setError(ErrorCode.TRUE_BLACK_UNAVAILABLE)
+          return
+        }
+        this.manifest = patched
+        console.info('[Flash] Using the true black bootloader', patched.find((image) => image.name === 'xbl').hash)
+      }
 
     } catch (err) {
       console.error('[Flash] Connection lost', err)
@@ -485,6 +499,12 @@ export class FlashManager {
         this.#setMessage(`Downloading ${image.name}`)
         await this.imageManager.downloadImage(image, onDownload)
         const blob = await this.imageManager.getImage(image)
+        if (image.verifySha256) {
+          this.#setMessage(`Verifying ${image.name}`)
+          const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer()))
+          const hex = Array.from(digest, (b) => b.toString(16).padStart(2, '0')).join('')
+          if (hex !== image.verifySha256) throw new Error(`${image.name} does not match its expected hash`)
+        }
         onDownload(1.0)
 
         // Flash image to each slot
@@ -529,10 +549,11 @@ export class FlashManager {
   /**
    * @param {string} selectedDevice device chosen in the device picker, one of {@link DeviceType}
    * @param {string|null} [agnosVersion] AGNOS version to flash, or null for the latest release
+   * @param {boolean} [trueBlack] flash the comma four bootloader with the true black panel bit
    */
-  async start(selectedDevice, agnosVersion = null) {
+  async start(selectedDevice, agnosVersion = null, trueBlack = false) {
     if (this.step !== StepCode.READY) return
-    await this.#connect(selectedDevice, agnosVersion)
+    await this.#connect(selectedDevice, agnosVersion, trueBlack)
     // Check if connection was cancelled (step went back to READY) or failed
     if (this.step === StepCode.READY || this.error !== ErrorCode.NONE) return
     let start = performance.now()

@@ -58,6 +58,18 @@ export class ManifestImage {
    */
   compressed
 
+  /**
+   * SHA-256 of the unpacked image, from the manifest
+   * @type {string}
+   */
+  hash
+
+  /**
+   * When set, the unpacked image must have this SHA-256 before it is flashed
+   * @type {string|null}
+   */
+  verifySha256 = null
+
   constructor(json) {
     this.name = json.name
     this.partitionName = json.name.startsWith('userdata_') ? 'userdata' : json.name
@@ -67,6 +79,7 @@ export class ManifestImage {
     this.hasAB = json.has_ab
     this.gpt = 'gpt' in json ? json.gpt : null
 
+    this.hash = json.hash_raw
     this.fileName = `${this.name}-${json.hash_raw}.img`
     this.archiveUrl = json.url
     this.archiveFileName = this.archiveUrl.split('/').pop()
@@ -83,4 +96,26 @@ export async function getManifest(url) {
   const images = await fetch(url).then((response) => response.json())
   const agnos = await fetch(url.replace('all-partitions', 'agnos')).then((response) => response.json())
   return images.map((image) => new ManifestImage(agnos.find((a) => a.name === image.name) ?? image))
+}
+
+/**
+ * Replace the stock comma four bootloader with its true black build.
+ *
+ * @param {ManifestImage[]} images
+ * @param {Record<string, { hash: string, url: string }>} builds patched xbl builds keyed by the stock xbl hash
+ * @returns {ManifestImage[]|null} the manifest with the patched xbl, or null if there is no build for its xbl
+ */
+export function withTrueBlackXbl(images, builds) {
+  const xbl = images.find((image) => image.name === 'xbl')
+  const build = xbl && builds[xbl.hash]
+  if (!build) return null
+  const patched = Object.assign(Object.create(ManifestImage.prototype), xbl, {
+    hash: build.hash,
+    fileName: `xbl-${build.hash}.img`,
+    archiveUrl: build.url,
+    archiveFileName: build.url.split('/').pop(),
+    compressed: build.url.endsWith('.xz'),
+    verifySha256: build.hash,
+  })
+  return images.map((image) => (image === xbl ? patched : image))
 }
