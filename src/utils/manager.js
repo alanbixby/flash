@@ -294,7 +294,7 @@ export class FlashManager {
   /**
    * @param {string} selectedDevice one of {@link DeviceType}
    * @param {string|null} agnosVersion
-   * @param {boolean} trueBlack flash the comma four bootloader with the true black panel bit
+   * @param {boolean} trueBlack flash the comma four bootloader with the true black panel bit and voltage
    * @param {boolean} bootloaderOnly only rewrite the comma four bootloader, keeping everything else
    */
   async #connect(selectedDevice, agnosVersion, trueBlack, bootloaderOnly) {
@@ -616,7 +616,7 @@ export class FlashManager {
   /**
    * @param {string} selectedDevice device chosen in the device picker, one of {@link DeviceType}
    * @param {string|null} [agnosVersion] AGNOS version to flash, or null for the latest release
-   * @param {boolean} [trueBlack] flash the comma four bootloader with the true black panel bit
+   * @param {boolean} [trueBlack] flash the comma four bootloader with the true black panel bit and voltage
    * @param {boolean} [bootloaderOnly] only rewrite the comma four bootloader, keeping everything else on the device
    */
   async start(selectedDevice, agnosVersion = null, trueBlack = false, bootloaderOnly = false) {

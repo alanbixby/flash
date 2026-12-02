@@ -580,7 +580,7 @@ function DevicePicker({ onSelect }) {
   const [selected, setSelected] = useState(null)
   const [agnosVersion, setAgnosVersion] = useState(null) // null = latest
   const [showAll, setShowAll] = useState(false) // also list nightly builds that no tracked fork uses
-  const [trueBlack, setTrueBlack] = useState(false) // comma four only: bootloader with the true black panel bit
+  const [trueBlack, setTrueBlack] = useState(false) // comma four only: bootloader with the true black panel bit and -3.5 V IBB
   const [bootloaderOnly, setBootloaderOnly] = useState(false) // comma four only: rewrite just the bootloader, keep data
   const isFour = selected === DeviceType.COMMA_4
   const agnosVersions = selected ? getAgnosVersions(selected, showAll) : []
