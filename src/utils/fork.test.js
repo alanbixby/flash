@@ -1,0 +1,113 @@
+import { afterEach, describe, expect, test, vi } from 'vitest'
+
+import catalog from '../agnos-catalog.json'
+import { fileUrl, isKnownBootChain, parseAgnosVersion, parseForkSource, resolveFork } from './fork'
+
+describe('parseForkSource', () => {
+  test.each([
+    ['https://gitlab.com/StarPilotHQ/starpilot/-/tree/stable', { host: 'gitlab', repo: 'StarPilotHQ/starpilot', branch: 'stable' }],
+    ['gitlab.com/StarPilotHQ/starpilot@testing', { host: 'gitlab', repo: 'StarPilotHQ/starpilot', branch: 'testing' }],
+    ['gitlab:group/sub/project@feature/x', { host: 'gitlab', repo: 'group/sub/project', branch: 'feature/x' }],
+    ['https://github.com/sunnypilot/sunnypilot/tree/release-mici', { host: 'github', repo: 'sunnypilot/sunnypilot', branch: 'release-mici' }],
+    ['https://github.com/commaai/openpilot/tree/feature/a-b', { host: 'github', repo: 'commaai/openpilot', branch: 'feature/a-b' }],
+    ['sunnypilot/sunnypilot@staging', { host: 'github', repo: 'sunnypilot/sunnypilot', branch: 'staging' }],
+    ['  github.com/commaai/openpilot.git@master ', { host: 'github', repo: 'commaai/openpilot', branch: 'master' }],
+  ])('%s', (input, expected) => {
+    expect(parseForkSource(input)).toEqual(expected)
+  })
+
+  test.each([
+    ['sunnypilot/sunnypilot', /branch/],
+    ['a/b/c@main', /GitHub repository/],
+    ['owner/repo@../x', /branch name/],
+    ['owner/repo@a b', /branch name/],
+    ['https://example.com/a/b@main', /GitHub repository/],
+  ])('refuses %s', (input, message) => {
+    expect(() => parseForkSource(input)).toThrow(message)
+  })
+})
+
+test('reads the pinned AGNOS version from launch_env.sh', () => {
+  expect(parseAgnosVersion('if [ -z "$AGNOS_VERSION" ]; then\n  export AGNOS_VERSION="20.6.1"\nfi')).toBe('20.6.1')
+  expect(parseAgnosVersion("export AGNOS_VERSION='19.9'")).toBe('19.9')
+  expect(parseAgnosVersion('export AGNOS_VERSION=18.4')).toBe('18.4')
+  expect(parseAgnosVersion('export AGNOS_VERSION="$(< /VERSION)"')).toBeNull()
+  expect(parseAgnosVersion(null)).toBeNull()
+})
+
+test('builds file URLs pinned to a commit', () => {
+  const c = 'a'.repeat(40)
+  expect(fileUrl('github', 'o/r', c, 'launch_env.sh')).toBe(`https://raw.githubusercontent.com/o/r/${c}/launch_env.sh`)
+  expect(fileUrl('gitlab', 'g/p', c, 'a/b.json')).toBe(`https://gitlab.com/api/v4/projects/g%2Fp/repository/files/a%2Fb.json/raw?ref=${c}`)
+})
+
+describe('resolveFork', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  const COMMIT = '7e622f1f01ca49817ef128b9b7545f2ca604b1d5'
+  const DIR = 'openpilot%2Fcommon%2Fhardware%2Fcomma'
+  const P = 'https://gitlab.com/api/v4/projects/StarPilotHQ%2Fstarpilot/repository'
+  const partitions = [
+    { name: 'gpt_main_0', hash_raw: '0'.repeat(64), url: 'https://x/gpt.img.xz', gpt: { lun: 0 } },
+    { name: 'boot', hash_raw: '1'.repeat(64), url: 'https://x/boot-stock.img.xz' },
+    { name: 'userdata_90', hash_raw: '2'.repeat(64), url: 'https://x/userdata.img.xz' },
+  ]
+  const agnos = [{ name: 'boot', hash_raw: '3'.repeat(64), url: 'https://y/boot-fork.img.xz' }]
+
+  function serve(files) {
+    vi.stubGlobal('fetch', vi.fn(async (url) => {
+      if (!(url in files)) return new Response('', { status: 404 })
+      const body = files[url]
+      return new Response(typeof body === 'string' ? body : JSON.stringify(body), { status: 200 })
+    }))
+  }
+
+  test('pins the branch commit and overlays agnos.json on all-partitions.json', async () => {
+    serve({
+      [`${P}/branches/stable`]: { commit: { id: COMMIT } },
+      [`${P}/files/launch_env.sh/raw?ref=${COMMIT}`]: '  export AGNOS_VERSION="20.6.1"\n',
+      [`${P}/files/${DIR}%2Fagnos.json/raw?ref=${COMMIT}`]: agnos,
+      [`${P}/files/${DIR}%2Fall-partitions.json/raw?ref=${COMMIT}`]: partitions,
+    })
+    const fork = await resolveFork({ host: 'gitlab', repo: 'StarPilotHQ/starpilot', branch: 'stable' })
+    expect(fork).toMatchObject({ commit: COMMIT, version: '20.6.1', manifestUrl: `${P}/files/${DIR}%2Fall-partitions.json/raw?ref=${COMMIT}` })
+    expect(fork.images.map((i) => i.url)).toEqual(['https://x/gpt.img.xz', 'https://y/boot-fork.img.xz', 'https://x/userdata.img.xz'])
+  })
+
+  test('refuses a missing branch, an unpinned version, or no full manifest', async () => {
+    const source = { host: 'gitlab', repo: 'StarPilotHQ/starpilot', branch: 'stable' }
+    serve({})
+    await expect(resolveFork(source)).rejects.toThrow(/Can't find branch stable/)
+    serve({ [`${P}/branches/stable`]: { commit: { id: COMMIT } }, [`${P}/files/launch_env.sh/raw?ref=${COMMIT}`]: 'export AGNOS_VERSION="$(< /VERSION)"' })
+    await expect(resolveFork(source)).rejects.toThrow(/doesn't pin an AGNOS version/)
+    serve({
+      [`${P}/branches/stable`]: { commit: { id: COMMIT } },
+      [`${P}/files/launch_env.sh/raw?ref=${COMMIT}`]: 'export AGNOS_VERSION="20.6.1"',
+      [`${P}/files/${DIR}%2Fagnos.json/raw?ref=${COMMIT}`]: agnos,
+    })
+    await expect(resolveFork(source)).rejects.toThrow(/no full partition manifest/)
+  })
+})
+
+describe('isKnownBootChain', () => {
+  const chainImages = (chain) => ['xbl', 'xbl_config', 'abl', 'aop', 'devcfg'].map((name) => ({ name, hash_raw: chain[name] }))
+
+  test('accepts a chain comma shipped for the device, and only for that device', () => {
+    const mici = catalog.bootChains.find((c) => c.devices.includes('mici'))
+    expect(isKnownBootChain(chainImages(mici), 'mici')).toBe(true)
+    const ticiOnly = catalog.bootChains.find((c) => !c.devices.includes('mici'))
+    expect(isKnownBootChain(chainImages(ticiOnly), 'mici')).toBe(false)
+  })
+
+  test('refuses a changed or missing boot image', () => {
+    const images = chainImages(catalog.bootChains[0])
+    expect(isKnownBootChain(images.map((i) => (i.name === 'abl' ? { ...i, hash_raw: 'f'.repeat(64) } : i)), catalog.bootChains[0].devices[0])).toBe(false)
+    expect(isKnownBootChain(images.filter((i) => i.name !== 'aop'), catalog.bootChains[0].devices[0])).toBe(false)
+  })
+
+  test("StarPilot's boot chain is comma's for the comma four", () => {
+    const starpilot = { xbl: 'e8acf2a9', xbl_config: '758552ec', abl: '29fd7ed1', aop: '78b2287c', devcfg: 'f71df3a8' }
+    const chain = catalog.bootChains.find((c) => Object.entries(starpilot).every(([name, prefix]) => c[name].startsWith(prefix)))
+    expect(chain?.devices).toContain('mici')
+  })
+})
