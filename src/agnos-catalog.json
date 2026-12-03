@@ -1,6 +1,16 @@
 {
   "nightly": [
     {
+      "version": "20.7",
+      "date": "2026-12-02",
+      "commit": "349446e176f4975fd5af0c13a596d08138b63064",
+      "devices": [
+        "tizi",
+        "mici"
+      ],
+      "manifest": "https://raw.githubusercontent.com/commaai/openpilot/349446e176f4975fd5af0c13a596d08138b63064/openpilot/common/hardware/comma/all-partitions.json"
+    },
+    {
       "version": "20.6",
       "date": "2026-11-13",
       "commit": "440c6684a480e1dffbfa0173fc1a7b95ee539ae0",
@@ -593,6 +603,17 @@
       "abl": "556bbb4ed1c671402b217bd2f3c07edce4f88b0bbd64e92241b82e396aa9ebee",
       "aop": "21370172e590bd4ea907a558bcd6df20dc7a6c7d38b8e62fdde18f4a512ba9e9",
       "devcfg": "d7d7e52963bbedbbf8a7e66847579ca106a0a729ce2cf60f4b8d8ea4b535d620"
+    },
+    {
+      "devices": [
+        "mici",
+        "tizi"
+      ],
+      "xbl": "f289f018c2fd1437f8e530cd6b986850a14078ce110c6c7b2fc18e8e06103729",
+      "xbl_config": "758552ecf92b5569677197783bf0ccb73d7f961685308e45d3276ac9dd974f85",
+      "abl": "c8270604f6f868ba20c70e93d6829a8a52e2ccec0a648d195632b8002a59bb1c",
+      "aop": "78b2287ca219a0811b3004c523fa0f4749e4d1fd92be3aba61699305b7943ad1",
+      "devcfg": "f71df3a86958c093ba3969254c4db025187eef9385427f1ade946742939b43cc"
     }
   ]
 }
