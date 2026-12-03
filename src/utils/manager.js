@@ -296,7 +296,7 @@ export class FlashManager {
   /**
    * @param {string} selectedDevice one of {@link DeviceType}
    * @param {string|null} agnosVersion
-   * @param {boolean} trueBlack flash the comma four bootloader with the true black panel bit and voltage
+   * @param {string|null} trueBlack true black variant for the comma four bootloader (config.trueBlackXbl), or null
    * @param {boolean} bootloaderOnly only rewrite the comma four bootloader, keeping everything else
    * @param {import('./fork').Fork|null} fork flash the AGNOS this fork branch uses instead of agnosVersion
    */
@@ -376,7 +376,7 @@ export class FlashManager {
         }
 
         if (trueBlack) {
-          const patched = DEVICE_NAMES[deviceType] === 'mici' ? withTrueBlackXbl(this.manifest, config.trueBlackXbl) : null
+          const patched = DEVICE_NAMES[deviceType] === 'mici' ? withTrueBlackXbl(this.manifest, config.trueBlackXbl, trueBlack) : null
           if (!patched) {
             console.error('[Flash] No true black bootloader for this AGNOS version')
             this.#setConnected(false)
@@ -384,7 +384,7 @@ export class FlashManager {
             return
           }
           this.manifest = patched
-          console.info('[Flash] Using the true black bootloader', patched.find((image) => image.name === 'xbl').hash)
+          console.info('[Flash] Using the true black bootloader', trueBlack, patched.find((image) => image.name === 'xbl').hash)
         }
       }
 
@@ -549,24 +549,26 @@ export class FlashManager {
    * Rewrite only the comma four bootloader (xbl_a and xbl_b), with or without true black. Nothing else is written,
    * no partition is erased and the active slot is unchanged. Both slots are read and identified before any write.
    *
-   * @param {boolean} trueBlack
+   * @param {string|null} trueBlack variant, or null for stock
    */
   async #flashBootloaderOnly(trueBlack) {
     this.#setStep(StepCode.FLASH_SYSTEM)
     this.#setProgress(-1)
     const slots = ['xbl_a', 'xbl_b']
     try {
+      const sizes = [...new Set(Object.values(config.trueBlackXbl).map((family) => family.size))]
       const plans = []
       for (const name of slots) {
         this.#setMessage(`Reading ${name}`)
-        const current = await sha256Hex(await readPartition(this.device, name, config.xblSize))
-        const plan = planXbl(current, trueBlack, config.trueBlackXbl)
-        console.info('[Flash]', name, current, plan ? `-> ${plan.hash}` : '(unknown)')
+        const data = await readPartition(this.device, name, Math.max(...sizes))
+        const hashes = Object.fromEntries(await Promise.all(sizes.map(async (size) => [size, await sha256Hex(data.subarray(0, size))])))
+        const plan = planXbl(hashes, trueBlack, config.trueBlackXbl)
+        console.info('[Flash]', name, plan ? `${plan.current} -> ${plan.hash}` : '(unknown)')
         if (!plan) {
           this.#setError(ErrorCode.TRUE_BLACK_UNAVAILABLE)
           return
         }
-        plans.push({ name, current, ...plan })
+        plans.push({ name, ...plan })
       }
 
       const images = new Map()
@@ -576,7 +578,7 @@ export class FlashManager {
         images.set(hash, await fetchVerifiedImage(url, hash))
       }
 
-      for (const [i, { name, current, hash }] of plans.entries()) {
+      for (const [i, { name, current, hash, size }] of plans.entries()) {
         if (current === hash) {
           console.info('[Flash]', name, 'already up to date')
           continue
@@ -587,7 +589,7 @@ export class FlashManager {
           throw new Error(`Flashing partition "${name}" failed`)
         }
         this.#setMessage(`Checking ${name}`)
-        if (await sha256Hex(await readPartition(this.device, name, config.xblSize)) !== hash) {
+        if (await sha256Hex(await readPartition(this.device, name, size)) !== hash) {
           throw new Error(`${name} does not read back as written`)
         }
       }
@@ -627,11 +629,11 @@ export class FlashManager {
   /**
    * @param {string} selectedDevice device chosen in the device picker, one of {@link DeviceType}
    * @param {string|null} [agnosVersion] AGNOS version to flash, or null for the latest release
-   * @param {boolean} [trueBlack] flash the comma four bootloader with the true black panel bit and voltage
+   * @param {string|null} [trueBlack] true black variant for the comma four bootloader (config.trueBlackXbl), or null
    * @param {boolean} [bootloaderOnly] only rewrite the comma four bootloader, keeping everything else on the device
    * @param {import('./fork').Fork|null} [fork] flash the AGNOS this fork branch uses (resolveFork) instead of agnosVersion
    */
-  async start(selectedDevice, agnosVersion = null, trueBlack = false, bootloaderOnly = false, fork = null) {
+  async start(selectedDevice, agnosVersion = null, trueBlack = null, bootloaderOnly = false, fork = null) {
     if (this.step !== StepCode.READY) return
     await this.#connect(selectedDevice, agnosVersion, trueBlack, bootloaderOnly, bootloaderOnly ? null : fork)
     // Check if connection was cancelled (step went back to READY) or failed

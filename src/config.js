@@ -33,24 +33,37 @@ const config = {
     { fork: 'sunnypilot', name: 'release-tici', repo: 'sunnypilot/sunnypilot', branch: 'release-tici', devices: ['tici'] },
     { fork: 'sunnypilot', name: 'staging-tici', repo: 'sunnypilot/sunnypilot', branch: 'staging-tici', devices: ['tici'] },
   ],
-  // comma four bootloaders (xbl) that apply true black from the boot logo on: the panel bit (FE05:2A = 01) in the
-  // boot-logo panel init, and IBB DC41 = 0x95 (-3.5 V) while the panel rails are still off. Keyed by the stock xbl
-  // they replace; every comma four AGNOS build so far ships one of these two stock images.
-  // Built from the stock image by scripts/patch-true-black-xbl.py; `hash` is the unpacked image's sha256.
-  // Stock and patched images are all XBL_SIZE bytes.
-  xblSize: 3282256,
+  // comma four bootloaders (xbl) that apply true black from the boot logo on, keyed by the stock xbl they replace
+  // (every comma four AGNOS ships one of these). `size` is the stock image's size in bytes, which its variants share.
+  // Variants, built from the stock image by scripts/patch-true-black-xbl.py (`hash` is the unpacked image's sha256):
+  // - comma (--comma): FE05:05 (OVSSDEF) = 00 in the boot-logo panel init, comma's own fix from AGNOS 20.7.
+  // - bxb: the panel bit FE05:2A = 01, plus IBB DC41 = 0x95 (-3.5 V) while the panel rails are still off.
   trueBlackXbl: {
-    // AGNOS 18.1.1 and later
+    // AGNOS 20.7 and later: comma's xbl already has comma's fix; no bxb build yet
+    f289f018c2fd1437f8e530cd6b986850a14078ce110c6c7b2fc18e8e06103729: {
+      size: 3281232,
+      stockUrl: 'https://commadist.azureedge.net/agnosupdate/xbl-f289f018c2fd1437f8e530cd6b986850a14078ce110c6c7b2fc18e8e06103729.img.xz',
+      variants: {
+        comma: { hash: 'f289f018c2fd1437f8e530cd6b986850a14078ce110c6c7b2fc18e8e06103729', url: 'https://commadist.azureedge.net/agnosupdate/xbl-f289f018c2fd1437f8e530cd6b986850a14078ce110c6c7b2fc18e8e06103729.img.xz' },
+      },
+    },
+    // AGNOS 18.1.1 to 20.6.1
     e8acf2a9cc7f0ce84cb803bfea9477f765c0d7b4daf26048e59651b9e6a7bfbb: {
+      size: 3282256,
       stockUrl: 'https://commadist.azureedge.net/agnosupdate/xbl-e8acf2a9cc7f0ce84cb803bfea9477f765c0d7b4daf26048e59651b9e6a7bfbb.img.xz',
-      hash: 'e834ca61547125c48c702935c861869b1b2e794f1c96f8d6d5fce46433e1b510',
-      url: '/true-black/xbl-e834ca61547125c48c702935c861869b1b2e794f1c96f8d6d5fce46433e1b510.img.xz',
+      variants: {
+        comma: { hash: 'f03e27916d00450d040d76cc59a130f53fc02f5a86fca057cef4c2aae27b78fb', url: '/true-black/xbl-f03e27916d00450d040d76cc59a130f53fc02f5a86fca057cef4c2aae27b78fb.img.xz' },
+        bxb: { hash: 'e834ca61547125c48c702935c861869b1b2e794f1c96f8d6d5fce46433e1b510', url: '/true-black/xbl-e834ca61547125c48c702935c861869b1b2e794f1c96f8d6d5fce46433e1b510.img.xz' },
+      },
     },
     // AGNOS 15.1 to 18.1
     dd45c0febdf0e022dab82ed0219370a86e8e6c0dfabfe29f3dab7eb1174d6bc6: {
+      size: 3282256,
       stockUrl: 'https://commadist.azureedge.net/agnosupdate/xbl-dd45c0febdf0e022dab82ed0219370a86e8e6c0dfabfe29f3dab7eb1174d6bc6.img.xz',
-      hash: 'bc2a8c5fcaec4f610234f5f3244e44beb04f1e79427b696ce3c1abfa510ec533',
-      url: '/true-black/xbl-bc2a8c5fcaec4f610234f5f3244e44beb04f1e79427b696ce3c1abfa510ec533.img.xz',
+      variants: {
+        comma: { hash: '51e4a29b902df27d894d25dfc1c3743627c6034ce0b29426caaadf92ad079f35', url: '/true-black/xbl-51e4a29b902df27d894d25dfc1c3743627c6034ce0b29426caaadf92ad079f35.img.xz' },
+        bxb: { hash: 'bc2a8c5fcaec4f610234f5f3244e44beb04f1e79427b696ce3c1abfa510ec533', url: '/true-black/xbl-bc2a8c5fcaec4f610234f5f3244e44beb04f1e79427b696ce3c1abfa510ec533.img.xz' },
+      },
     },
   },
   loader: {

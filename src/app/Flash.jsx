@@ -89,7 +89,7 @@ function DebugInfo({ error, step, selectedDevice, agnosVersion, fork, trueBlack,
     return `## Bug Report - flash.bxb.gg (unofficial build of flash.comma.ai)
 
 **Device:** ${deviceName}
-**AGNOS:** ${bootloaderOnly ? 'installed (bootloader only)' : fork ? `${fork.version} from ${fork.host} ${fork.repo}@${fork.branch} (${fork.commit.slice(0, 7)})` : agnosVersion || 'latest'}${trueBlack ? ' (true black bootloader)' : ''}
+**AGNOS:** ${bootloaderOnly ? 'installed (bootloader only)' : fork ? `${fork.version} from ${fork.host} ${fork.repo}@${fork.branch} (${fork.commit.slice(0, 7)})` : agnosVersion || 'latest'}${trueBlack ? ` (true black bootloader: ${trueBlack})` : ''}
 **Serial:** ${serial || 'N/A'}
 **Error:** ${errorName}
 **Step:** ${stepName}
@@ -314,7 +314,7 @@ function DeviceState({ serial, agnosVersion, fork, trueBlack }) {
       {fork
         ? <span className="font-mono text-gray-500">· AGNOS {fork.version} ({fork.repo}@{fork.branch})</span>
         : agnosVersion && <span className="font-mono text-gray-500">· AGNOS {agnosVersion}</span>}
-      {trueBlack && <span className="font-mono text-gray-500">· true black</span>}
+      {trueBlack && <span className="font-mono text-gray-500">· true black ({trueBlack})</span>}
     </div>
   )
 }
@@ -583,12 +583,27 @@ function AgnosVersionOptions({ versions }) {
   })
 }
 
+// True black bootloader variants (config.trueBlackXbl)
+const TRUE_BLACK_VARIANTS = [
+  {
+    id: 'comma',
+    title: "comma's fix",
+    description: 'Sets the panel register comma uses in AGNOS 20.7 (FE05:05 = 00), so the panel asks for a less negative supply voltage (about -4 V). Panel setting only.',
+  },
+  {
+    id: 'bxb',
+    title: 'Panel bit + -3.5 V',
+    description: 'Sets the panel bit FE05:2A = 01 and has the bootloader force the panel supply to -3.5 V (which lasts until the next reboot). Blacker, but dark grays lose some detail.',
+  },
+]
+
 // Device picker component
 function DevicePicker({ onSelect }) {
   const [selected, setSelected] = useState(null)
   const [agnosVersion, setAgnosVersion] = useState(null) // null = latest
   const [showAll, setShowAll] = useState(false) // also list nightly builds that no tracked fork uses
-  const [trueBlack, setTrueBlack] = useState(false) // comma four only: bootloader with the true black panel bit and -3.5 V IBB
+  const [trueBlack, setTrueBlack] = useState(false) // comma four only: flash a true black bootloader
+  const [trueBlackVariant, setTrueBlackVariant] = useState('comma') // which one (config.trueBlackXbl variants)
   const [bootloaderOnly, setBootloaderOnly] = useState(false) // comma four only: rewrite just the bootloader, keep data
   const [forkInput, setForkInput] = useState('') // optional fork branch whose AGNOS to flash instead
   const [forkCheck, setForkCheck] = useState({ status: 'idle' }) // idle | checking | ok (fork) | error (message), for `input`
@@ -607,7 +622,8 @@ function DevicePicker({ onSelect }) {
   const check = forkCheck.input === forkText ? forkCheck : { status: 'idle' }
   const fork = check.status === 'ok' ? check.fork : null
   const forkFits = fork && (PICKER_DEVICES[selected] ?? []).some((device) => isKnownBootChain(fork.images, device))
-  const forkHasTrueBlack = fork && Boolean(config.trueBlackXbl[fork.images.find((image) => image.name === 'xbl')?.hash_raw])
+  const forkXbl = fork && config.trueBlackXbl[fork.images.find((image) => image.name === 'xbl')?.hash_raw]
+  const forkHasTrueBlack = fork && Boolean(forkXbl) && Object.hasOwn(forkXbl.variants, trueBlackVariant)
   const forkReady = fork && forkFits && (!(isFour && trueBlack) || forkHasTrueBlack)
   const canContinue = Boolean(selected) && (!useFork || forkReady)
 
@@ -630,7 +646,8 @@ function DevicePicker({ onSelect }) {
     if (check.status === 'error') return { text: check.message, error: true }
     const what = `${fork.repo}@${fork.branch} runs AGNOS ${fork.version}`
     if (!forkFits) return { text: `${what}, but its bootloaders aren't ones comma shipped for this device.`, error: true }
-    if (isFour && trueBlack && !forkHasTrueBlack) return { text: `${what}, which has no true black bootloader. Turn true black off to flash it.`, error: true }
+    if (isFour && trueBlack && !forkXbl) return { text: `${what}, which has no true black bootloader. Turn true black off to flash it.`, error: true }
+    if (isFour && trueBlack && !forkHasTrueBlack) return { text: `${what}, which has no bootloader with this true black option. Pick the other option, or turn true black off.`, error: true }
     return { text: `${what}. Flashes that version (commit ${fork.commit.slice(0, 7)}).`, ok: true }
   })()
 
@@ -747,6 +764,28 @@ function DevicePicker({ onSelect }) {
         </label>
       )}
 
+      {isFour && trueBlack && (
+        <fieldset className="flex flex-col gap-2 w-full sm:w-[38rem] max-w-full pl-7 text-left">
+          <legend className="sr-only">True black version</legend>
+          {TRUE_BLACK_VARIANTS.map(({ id, title, description }) => (
+            <label key={id} className="flex items-start gap-3 cursor-pointer">
+              <input
+                type="radio"
+                name="true-black-variant"
+                value={id}
+                checked={trueBlackVariant === id}
+                onChange={() => setTrueBlackVariant(id)}
+                className="mt-1.5 h-4 w-4 accent-[#51ff00]"
+              />
+              <span>
+                <span>{title}</span>
+                <span className="block text-sm text-gray-600">{description}</span>
+              </span>
+            </label>
+          ))}
+        </fieldset>
+      )}
+
       {isFour && (
         <label className="flex items-start gap-3 w-full sm:w-[38rem] max-w-full text-left cursor-pointer">
           <input
@@ -760,15 +799,15 @@ function DevicePicker({ onSelect }) {
             <span className="block text-sm text-gray-600">
               {trueBlack
                 ? 'Writes only the true black bootloader. Your installed software, settings and drives stay as they are.'
-                : 'Writes only the stock bootloader, undoing true black. Your installed software, settings and drives stay as they are.'}
-              {' '}Works with whatever AGNOS version is installed.
+                : "Writes only the stock bootloader, undoing this flasher's true black (on AGNOS 20.7 and later, comma's own fix stays). Your installed software, settings and drives stay as they are."}
+              {' '}Works with the installed AGNOS version if this flasher knows its bootloader (AGNOS 15.1 and later; on 20.7 and later comma's fix is already built in).
             </span>
           </span>
         </label>
       )}
 
       <button
-        onClick={() => canContinue && onSelect(selected, isFour && bootloaderOnly ? null : agnosVersion, isFour && trueBlack, isFour && bootloaderOnly, useFork ? fork : null)}
+        onClick={() => canContinue && onSelect(selected, isFour && bootloaderOnly ? null : agnosVersion, isFour && trueBlack ? trueBlackVariant : null, isFour && bootloaderOnly, useFork ? fork : null)}
         disabled={!canContinue}
         className={`px-8 py-3 text-xl font-semibold rounded-full transition-colors ${
           canContinue
@@ -813,7 +852,7 @@ export default function Flash() {
   const [selectedDevice, setSelectedDevice] = useState(null)
   const [agnosVersion, setAgnosVersion] = useState(null) // null = latest
   const [fork, setFork] = useState(null) // resolved fork branch whose AGNOS to flash, instead of agnosVersion
-  const [trueBlack, setTrueBlack] = useState(false)
+  const [trueBlack, setTrueBlack] = useState(null) // true black variant, or null
   const [bootloaderOnly, setBootloaderOnly] = useState(false)
   const [wizardScreen, setWizardScreen] = useState('landing') // 'landing', 'device', 'zadig', 'connect', 'unbind', 'webusb', 'flash'
 

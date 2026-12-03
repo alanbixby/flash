@@ -102,12 +102,14 @@ export async function getManifest(url) {
  * Replace the stock comma four bootloader with its true black build.
  *
  * @param {ManifestImage[]} images
- * @param {Record<string, { hash: string, url: string }>} builds patched xbl builds keyed by the stock xbl hash
+ * @param {import('./true-black').TrueBlackXbls} xbls patched xbl builds keyed by the stock xbl hash
+ * @param {string} variant
  * @returns {ManifestImage[]|null} the manifest with the patched xbl, or null if there is no build for its xbl
  */
-export function withTrueBlackXbl(images, builds) {
+export function withTrueBlackXbl(images, xbls, variant) {
   const xbl = images.find((image) => image.name === 'xbl')
-  const build = xbl && builds[xbl.hash]
+  const family = xbl && xbls[xbl.hash]
+  const build = family && Object.hasOwn(family.variants, variant) ? family.variants[variant] : null
   if (!build) return null
   const patched = Object.assign(Object.create(ManifestImage.prototype), xbl, {
     hash: build.hash,
