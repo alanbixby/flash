@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build a comma four xbl with the full true black fix applied from the boot logo on.
 
-Usage: python3 -I scripts/patch-true-black-xbl.py [--panel-only] STOCK_XBL OUT_XBL   (STOCK_XBL: e8acf2a9... or dd45c0fe...)
+Usage: python3 -I scripts/patch-true-black-xbl.py [--panel-only | --comma] STOCK_XBL OUT_XBL   (STOCK_XBL: e8acf2a9... or dd45c0fe...)
 
 Two changes, both in DisplayDxe and both only on the comma four's (DWO panel, AMOLED) path:
 
@@ -186,6 +186,9 @@ def assemble():
 
 TRAMPOLINE = assemble()
 NEW_SEQ = b'<DSIInitSequence> 39 FE 05\n FF 0A\n 39 2A 01\n FF 0A\n'
+# --comma: comma's own fix instead, as in AGNOS 20.7's xbl and agnos-kernel-sdm845 #160: FE05:05 (OVSSDEF) = 00, which
+# makes the panel request a less negative ELVSS over SWIRE. Panel only; no voltage override.
+COMMA_SEQ = b'<DSIInitSequence> 39 FE 05\n FF 0A\n 39 05 00\n FF 0A\n'
 
 
 def fail(msg):
@@ -316,7 +319,7 @@ def patch_voltage(body):
   return body[:pe0] + bytes(pe) + body[pe_end:], hook, cave
 
 
-def patch_displaydxe(fv, voltage):
+def patch_displaydxe(fv, voltage, new_seq=NEW_SEQ):
   for off, size in walk_ffs(fv):
     if ui_name(fv, off, size) != 'DisplayDxe':
       continue
@@ -328,13 +331,13 @@ def patch_displaydxe(fv, voltage):
     xml = body[start:end]
     if len(xml) != 0x945 or not xml.rstrip().endswith(b'</Group>'):
       fail('unexpected DWO XML bounds')
-    grow = len(NEW_SEQ) - len(OLD_SEQ)
+    grow = len(new_seq) - len(OLD_SEQ)
     timing_end = xml.index(b'</Group>')
     head, rest = xml[:timing_end], xml[timing_end:]
     if head.count(b'> <') < grow:
       fail('not enough whitespace to absorb the insertion')
     head = head.replace(b'> <', b'><', grow)
-    new = head + rest.replace(OLD_SEQ, NEW_SEQ)
+    new = head + rest.replace(OLD_SEQ, new_seq)
     if len(new) != len(xml):
       fail('length mismatch after patch')
     body = body[:start] + new + body[end:]
@@ -355,8 +358,9 @@ def patch_displaydxe(fv, voltage):
 
 def main():
   args = sys.argv[1:]
-  voltage = '--panel-only' not in args
-  stock_path, out_path = [a for a in args if a != '--panel-only']
+  comma = '--comma' in args
+  voltage = '--panel-only' not in args and not comma
+  stock_path, out_path = [a for a in args if a not in ('--panel-only', '--comma')]
   img = bytearray(open(stock_path, 'rb').read())
   if hashlib.sha256(img).hexdigest() not in STOCK_SHA256:
     fail('input is not a known stock comma four xbl')
@@ -381,7 +385,7 @@ def main():
   fv_off = 8
   fv_len = struct.unpack_from('<Q', inner, fv_off + 0x20)[0]
   fv = inner[fv_off:fv_off + fv_len]
-  old_xml, new_xml, hook, cave = patch_displaydxe(fv, voltage)
+  old_xml, new_xml, hook, cave = patch_displaydxe(fv, voltage, COMMA_SEQ if comma else NEW_SEQ)
   inner[fv_off:fv_off + fv_len] = fv
 
   # Recompress with the same gzip header shape (mtime 0, no flags, OS 3)
