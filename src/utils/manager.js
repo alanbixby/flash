@@ -585,7 +585,7 @@ export class FlashManager {
         }
         this.#setMessage(`Flashing ${name}`)
         const data = images.get(hash)
-        if (!await this.device.flashBlob(name, new Blob([data]), (p) => this.#setProgress((i + p / data.length) / plans.length * 100), false)) {
+        if (!await this.device.flashBlob(name, new Blob([data]), (p) => this.#setProgress((i + p / data.length) / plans.length), false)) {
           throw new Error(`Flashing partition "${name}" failed`)
         }
         this.#setMessage(`Checking ${name}`)
