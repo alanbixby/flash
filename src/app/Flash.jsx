@@ -608,16 +608,46 @@ const TRUE_BLACK_VARIANTS = [
   },
 ]
 
+// The picker's choices, kept for this tab so Retry (which reloads the page) starts from them. Only Retry restores
+// them, once; a plain reload starts from the defaults.
+const PICKER_KEY = 'devicePicker'
+const PICKER_RESTORE_KEY = 'devicePicker:restore'
+function loadPickerChoices() {
+  try {
+    if (sessionStorage.getItem(PICKER_RESTORE_KEY) !== '1') return {}
+    sessionStorage.removeItem(PICKER_RESTORE_KEY)
+    const saved = JSON.parse(sessionStorage.getItem(PICKER_KEY) ?? 'null')
+    return saved && typeof saved === 'object' ? saved : {}
+  } catch {
+    return {}
+  }
+}
+function restorePickerChoicesAfterReload() {
+  try {
+    sessionStorage.setItem(PICKER_RESTORE_KEY, '1')
+  } catch {
+    // Storage unavailable: Retry starts from the defaults
+  }
+}
+function savePickerChoices(choices) {
+  try {
+    sessionStorage.setItem(PICKER_KEY, JSON.stringify(choices))
+  } catch {
+    // Storage unavailable: Retry starts from the defaults
+  }
+}
+
 // Device picker component
 function DevicePicker({ onSelect }) {
-  const [selected, setSelected] = useState(null)
-  const [agnosVersion, setAgnosVersion] = useState(null) // null = latest
-  const [showAll, setShowAll] = useState(false) // also list nightly builds that no tracked fork uses
-  const [trueBlack, setTrueBlack] = useState(false) // comma four only: flash a true black bootloader
-  const [trueBlackVariant, setTrueBlackVariant] = useState('comma') // which one (config.trueBlackXbl variants)
-  const [patchKernel, setPatchKernel] = useState(false) // bootloader only: also patch the installed kernel's panel init
-  const [bootloaderOnly, setBootloaderOnly] = useState(false) // comma four only: rewrite just the bootloader, keep data
-  const [forkInput, setForkInput] = useState('') // optional fork branch whose AGNOS to flash instead
+  const [saved] = useState(loadPickerChoices)
+  const [selected, setSelected] = useState(Object.hasOwn(PICKER_DEVICES, saved.selected) ? saved.selected : null)
+  const [agnosVersion, setAgnosVersion] = useState(typeof saved.agnosVersion === 'string' ? saved.agnosVersion : null) // null = latest
+  const [showAll, setShowAll] = useState(saved.showAll === true) // also list nightly builds that no tracked fork uses
+  const [trueBlack, setTrueBlack] = useState(saved.trueBlack === true) // comma four only: flash a true black bootloader
+  const [trueBlackVariant, setTrueBlackVariant] = useState(TRUE_BLACK_VARIANTS.some((v) => v.id === saved.trueBlackVariant) ? saved.trueBlackVariant : 'comma') // which one (config.trueBlackXbl variants)
+  const [patchKernel, setPatchKernel] = useState(saved.patchKernel === true) // bootloader only: also patch the installed kernel's panel init
+  const [bootloaderOnly, setBootloaderOnly] = useState(saved.bootloaderOnly === true) // comma four only: rewrite just the bootloader, keep data
+  const [forkInput, setForkInput] = useState(typeof saved.forkInput === 'string' ? saved.forkInput : '') // optional fork branch whose AGNOS to flash instead
   const [forkCheck, setForkCheck] = useState({ status: 'idle' }) // idle | checking | ok (fork) | error (message), for `input`
   const isFour = selected === DeviceType.COMMA_4
   const agnosVersions = selected ? getAgnosVersions(selected, showAll) : []
@@ -650,6 +680,10 @@ function DevicePicker({ onSelect }) {
       setForkCheck((current) => (current.input === input ? { status: 'error', input, message: err.message } : current))
     }
   }
+
+  // A fork branch restored after Retry: look it up again rather than asking for another Check
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (forkText) checkFork() }, [])
 
   const forkStatus = (() => {
     if (!forkText) return { text: 'A GitHub or GitLab repository or branch: owner/repo (its default branch), owner/repo@branch, or author/branch (that author\'s openpilot). Flashes the AGNOS version that branch runs, instead of the one above.' }
@@ -838,7 +872,7 @@ function DevicePicker({ onSelect }) {
       )}
 
       <button
-        onClick={() => canContinue && onSelect(selected, isFour && bootloaderOnly ? null : agnosVersion, isFour && trueBlack ? trueBlackVariant : null, isFour && bootloaderOnly, useFork ? fork : null, isFour && bootloaderOnly && trueBlack && patchKernel)}
+        onClick={() => canContinue && (savePickerChoices({ selected, agnosVersion, showAll, trueBlack, trueBlackVariant, patchKernel, bootloaderOnly, forkInput }), true) && onSelect(selected, isFour && bootloaderOnly ? null : agnosVersion, isFour && trueBlack ? trueBlackVariant : null, isFour && bootloaderOnly, useFork ? fork : null, isFour && bootloaderOnly && trueBlack && patchKernel)}
         disabled={!canContinue}
         className={`px-8 py-3 text-xl font-semibold rounded-full transition-colors ${
           canContinue
@@ -1000,7 +1034,10 @@ export default function Flash() {
   }
 
   // Handle retry on error
-  const handleRetry = () => window.location.reload()
+  const handleRetry = () => {
+    restorePickerChoicesAfterReload()
+    window.location.reload()
+  }
 
   // Render landing page
   if (wizardScreen === 'landing' && !error) {
