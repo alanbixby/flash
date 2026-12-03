@@ -4,6 +4,7 @@ import { usbClass } from '@commaai/qdl/usblib'
 import { getManifest, ManifestImage, withTrueBlackXbl } from './manifest'
 import { isKnownBootChain } from './fork'
 import { fetchVerifiedImage, planXbl, readPartition, sha256Hex } from './true-black'
+import { bootImageLength, bootPatchMark, patchBootImage } from './boot-patch'
 import config from '../config'
 import catalog from '../agnos-catalog.json'
 import { createSteps, withProgress } from './progress'
@@ -34,6 +35,9 @@ export const DeviceType = {
   COMMA_4: 'comma4',  // comma four
 }
 
+// For messages about the kernel patch
+const FIX_NAMES = { comma: "comma's fix", bxb: 'panel bit fix' }
+
 export const ErrorCode = {
   UNKNOWN: -1,
   NONE: 0,
@@ -49,6 +53,8 @@ export const ErrorCode = {
   WRONG_DEVICE: 10,
   TRUE_BLACK_UNAVAILABLE: 11,
   FORK_BOOT_CHAIN: 12,
+  BOOT_PATCH_UNAVAILABLE: 13,
+  BOOT_WRITE_FAILED: 14,
 }
 
 // Device types reported over QDL
@@ -184,6 +190,7 @@ export function checkCompatibleDevice(storageInfo) {
  * @property {ChangeCallback<number>} [onErrorChange]
  * @property {ChangeCallback<boolean>} [onConnectionChange]
  * @property {ChangeCallback<string>} [onSerialChange]
+ * @property {ChangeCallback<string[]>} [onNoticesChange] things a finished flash left undone, for the done screen
  */
 
 export class FlashManager {
@@ -198,6 +205,8 @@ export class FlashManager {
   constructor(programmer, callbacks = {}) {
     this.manifestUrl = null
     this.callbacks = callbacks
+    /** @type {string[]} */
+    this.notices = []
     this.device = new qdlDevice(programmer)
     /** @type {import('./image').ImageManager|null} */
     this.imageManager = null
@@ -238,6 +247,12 @@ export class FlashManager {
   /** @param {boolean} connected */
   #setConnected(connected) {
     this.callbacks.onConnectionChange?.(connected)
+  }
+
+  /** @param {string[]} notices */
+  #setNotices(notices) {
+    this.notices = notices
+    this.callbacks.onNoticesChange?.(notices)
   }
 
   /** @param {string} serial */
@@ -549,12 +564,19 @@ export class FlashManager {
    * Rewrite only the comma four bootloader (xbl_a and xbl_b), with or without true black. Nothing else is written,
    * no partition is erased and the active slot is unchanged. Both slots are read and identified before any write.
    *
+   * With `patchKernel`, also adds the variant's panel write to the kernel in both installed boot images
+   * (boot-patch.js), so it survives the screen turning off; with true black off, removes a write an earlier run added
+   * (only from boot images whose header records one). Both boot slots must take the change, or nothing is written.
+   *
    * @param {string|null} trueBlack variant, or null for stock
+   * @param {boolean} patchKernel
    */
-  async #flashBootloaderOnly(trueBlack) {
+  async #flashBootloaderOnly(trueBlack, patchKernel) {
     this.#setStep(StepCode.FLASH_SYSTEM)
     this.#setProgress(-1)
     const slots = ['xbl_a', 'xbl_b']
+    let bootTorn = false // a boot write failed and the original couldn't be written back
+    const notices = [] // boot images the kernel patch left as they are, for the done screen
     try {
       const sizes = [...new Set(Object.values(config.trueBlackXbl).map((family) => family.size))]
       const plans = []
@@ -569,6 +591,58 @@ export class FlashManager {
           return
         }
         plans.push({ name, ...plan })
+      }
+
+      // Boot images: read and patch in memory before anything is written. The kernel ends up with this run's choice:
+      // the variant with patchKernel, otherwise no panel write of ours (an earlier run's is removed; images without
+      // our mark, such as stock or a fork's own kernel, are left alone). The kernel patch is an extra: a boot image
+      // it can't handle is left as it is and the done screen says so. One that records an earlier patch of ours but
+      // doesn't check out (an interrupted write) stops the run before any write (BOOT_PATCH_UNAVAILABLE), since it
+      // needs a full flash. A read error stops it too (FLASH_SYSTEM_FAILED, from the outer catch).
+      const bootVariant = patchKernel ? trueBlack : null
+      const boots = []
+      let ours = false
+      const cantPatch = (name, err) => {
+        console.error('[Flash]', name, err?.message ?? err)
+        if (ours) {
+          this.#setError(ErrorCode.BOOT_PATCH_UNAVAILABLE)
+          return true
+        }
+        notices.push(`${name} was left as it is: ${String(err?.message ?? err).replace(/^Boot image: /, '')}.`)
+        return false
+      }
+      for (const name of ['boot_a', 'boot_b']) {
+        this.#setMessage(`Reading ${name}`)
+        const header = await readPartition(this.device, name, 4096)
+        let length
+        try {
+          ours = true // an unreadable mark of ours counts as ours
+          ours = Boolean(bootPatchMark(header))
+          if (!bootVariant && !ours) continue
+          length = bootImageLength(header)
+        } catch (err) {
+          if (cantPatch(name, err)) return
+          continue
+        }
+        // Whole 4096-byte sectors (the image ends with a 2048-byte signature block); the bytes after the image are
+        // written back unchanged, so Firehose's zero-filling of a partial last sector can't touch them
+        const original = await readPartition(this.device, name, Math.ceil(length / 4096) * 4096)
+        try {
+          const current = original.subarray(0, length)
+          const result = await patchBootImage(current, bootVariant)
+          console.info('[Flash]', name, result.state || 'unchanged')
+          if (result.image !== current) {
+            const image = original.slice()
+            image.set(result.image)
+            boots.push({ name, original, image, hash: await sha256Hex(image) })
+          } else if (bootVariant && result.state.startsWith('kernel already has')) {
+            // Already has the chosen fix: nothing to say. Has the other one: it keeps that (one fix per kernel)
+            const fix = result.state.split(' ').pop()
+            if (fix !== bootVariant) notices.push(`${name} keeps the ${FIX_NAMES[fix]} its kernel already has built in (one fix per kernel).`)
+          }
+        } catch (err) {
+          if (cantPatch(name, err)) return
+        }
       }
 
       const images = new Map()
@@ -593,18 +667,66 @@ export class FlashManager {
           throw new Error(`${name} does not read back as written`)
         }
       }
+
+      // If a boot write fails, try to put the original back before giving up
+      this.#setProgress(-1)
+      for (const { name, original, image, hash } of boots) {
+        this.#setMessage(`Flashing ${name}`)
+        let written = false
+        try {
+          written = await this.#writeBootImage(name, image) && await sha256Hex(await readPartition(this.device, name, image.length)) === hash
+        } catch (err) {
+          console.error('[Flash]', name, err)
+        }
+        if (!written) {
+          console.error('[Flash]', name, 'write failed; restoring the original')
+          this.#setMessage(`Restoring ${name}`)
+          let restored = false
+          try {
+            restored = await this.#writeBootImage(name, original) &&
+              await sha256Hex(await readPartition(this.device, name, original.length)) === await sha256Hex(original)
+          } catch (err) {
+            console.error('[Flash]', name, err)
+          }
+          if (!restored) bootTorn = true
+          throw new Error(`Flashing partition "${name}" failed${restored ? ' (original restored)' : ' and restoring the original failed'}`)
+        }
+      }
     } catch (err) {
       console.error('[Flash] An error occurred while flashing the bootloader')
       console.error(err)
-      this.#setError(ErrorCode.FLASH_SYSTEM_FAILED)
+      this.#setError(bootTorn ? ErrorCode.BOOT_WRITE_FAILED : ErrorCode.FLASH_SYSTEM_FAILED)
       return
     }
 
+    this.#setNotices(notices)
     this.#setStep(StepCode.FINALIZING)
     this.#setMessage('Rebooting')
     await this.device.reset()
     this.#setConnected(false)
     this.#setStep(StepCode.DONE)
+  }
+
+  /**
+   * Write a boot image (whole sectors) so an interrupted write is never mistaken for an unpatched image: a header
+   * that records a patch goes first, a header that doesn't goes last. Either way, while the body is part old and
+   * part new, the header on the device records a patch, so the next run verifies the whole image and refuses it.
+   *
+   * @param {string} name boot_a or boot_b
+   * @param {Uint8Array} image
+   * @returns {Promise<boolean>}
+   */
+  async #writeBootImage(name, image) {
+    const [found, lun, partition, gpt] = await this.device.detectPartition(name)
+    if (!found || gpt.sectorSize !== 4096 || image.length % 4096 || image.length / 4096 > Number(partition.sectors)) {
+      throw new Error(`Unexpected ${name} layout`)
+    }
+    const program = (sector, data) => this.device.firehose.cmdProgram(lun, partition.start + BigInt(sector), new Blob([data]))
+    const header = image.subarray(0, 4096)
+    const body = image.subarray(4096)
+    return bootPatchMark(header)
+      ? await program(0, header) && await program(1, body)
+      : await program(1, body) && await program(0, header)
   }
 
   async #finalize() {
@@ -632,14 +754,15 @@ export class FlashManager {
    * @param {string|null} [trueBlack] true black variant for the comma four bootloader (config.trueBlackXbl), or null
    * @param {boolean} [bootloaderOnly] only rewrite the comma four bootloader, keeping everything else on the device
    * @param {import('./fork').Fork|null} [fork] flash the AGNOS this fork branch uses (resolveFork) instead of agnosVersion
+   * @param {boolean} [patchKernel] with bootloaderOnly and true black, also patch the installed kernel's panel init
    */
-  async start(selectedDevice, agnosVersion = null, trueBlack = null, bootloaderOnly = false, fork = null) {
+  async start(selectedDevice, agnosVersion = null, trueBlack = null, bootloaderOnly = false, fork = null, patchKernel = false) {
     if (this.step !== StepCode.READY) return
     await this.#connect(selectedDevice, agnosVersion, trueBlack, bootloaderOnly, bootloaderOnly ? null : fork)
     // Check if connection was cancelled (step went back to READY) or failed
     if (this.step === StepCode.READY || this.error !== ErrorCode.NONE) return
     if (bootloaderOnly) {
-      await this.#flashBootloaderOnly(trueBlack)
+      await this.#flashBootloaderOnly(trueBlack, patchKernel)
       return
     }
     let start = performance.now()

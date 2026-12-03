@@ -52,7 +52,7 @@ const originalConsole = { log: console.log, warn: console.warn, error: console.e
 })
 
 // Debug info component for error reporting
-function DebugInfo({ error, step, selectedDevice, agnosVersion, fork, trueBlack, bootloaderOnly, serial, message, onClose }) {
+function DebugInfo({ error, step, selectedDevice, agnosVersion, fork, trueBlack, bootloaderOnly, patchKernel, serial, message, onClose }) {
   const [copied, setCopied] = useState(false)
 
   const getDebugReport = () => {
@@ -89,7 +89,7 @@ function DebugInfo({ error, step, selectedDevice, agnosVersion, fork, trueBlack,
     return `## Bug Report - flash.bxb.gg (unofficial build of flash.comma.ai)
 
 **Device:** ${deviceName}
-**AGNOS:** ${bootloaderOnly ? 'installed (bootloader only)' : fork ? `${fork.version} from ${fork.host} ${fork.repo}@${fork.branch} (${fork.commit.slice(0, 7)})` : agnosVersion || 'latest'}${trueBlack ? ` (true black bootloader: ${trueBlack})` : ''}
+**AGNOS:** ${bootloaderOnly ? `installed (bootloader only${patchKernel ? ', kernel patched' : ''})` : fork ? `${fork.version} from ${fork.host} ${fork.repo}@${fork.branch} (${fork.commit.slice(0, 7)})` : agnosVersion || 'latest'}${trueBlack ? ` (true black bootloader: ${trueBlack})` : ''}
 **Serial:** ${serial || 'N/A'}
 **Error:** ${errorName}
 **Step:** ${stepName}
@@ -270,6 +270,17 @@ const errors = {
   [ErrorCode.FORK_BOOT_CHAIN]: {
     status: 'Fork not supported on this device',
     description: "This fork's AGNOS uses bootloaders comma never shipped for this device, so it may not start. Nothing was written. Unplug your device and start over with a different branch or AGNOS version.",
+    icon: deviceExclamation,
+  },
+  [ErrorCode.BOOT_WRITE_FAILED]: {
+    status: 'Kernel write failed',
+    description: 'Writing a boot image failed and the original could not be written back, so the device may not boot. Unplug it, put it back in QDL mode, and flash AGNOS again (not bootloader only) to restore it.',
+    icon: deviceExclamation,
+    showDiscordHelp: true,
+  },
+  [ErrorCode.BOOT_PATCH_UNAVAILABLE]: {
+    status: "Can't patch the installed kernel",
+    description: "A boot image on the device records a kernel patch from an earlier run that doesn't check out, probably from an interrupted write (the browser console says more). Nothing was written. Flash AGNOS again (not bootloader only) to restore it.",
     icon: deviceExclamation,
   },
   [ErrorCode.TRUE_BLACK_UNAVAILABLE]: {
@@ -604,6 +615,7 @@ function DevicePicker({ onSelect }) {
   const [showAll, setShowAll] = useState(false) // also list nightly builds that no tracked fork uses
   const [trueBlack, setTrueBlack] = useState(false) // comma four only: flash a true black bootloader
   const [trueBlackVariant, setTrueBlackVariant] = useState('comma') // which one (config.trueBlackXbl variants)
+  const [patchKernel, setPatchKernel] = useState(false) // bootloader only: also patch the installed kernel's panel init
   const [bootloaderOnly, setBootloaderOnly] = useState(false) // comma four only: rewrite just the bootloader, keep data
   const [forkInput, setForkInput] = useState('') // optional fork branch whose AGNOS to flash instead
   const [forkCheck, setForkCheck] = useState({ status: 'idle' }) // idle | checking | ok (fork) | error (message), for `input`
@@ -799,15 +811,34 @@ function DevicePicker({ onSelect }) {
             <span className="block text-sm text-gray-600">
               {trueBlack
                 ? 'Writes only the true black bootloader. Your installed software, settings and drives stay as they are.'
-                : "Writes only the stock bootloader, undoing this flasher's true black (on AGNOS 20.7 and later, comma's own fix stays). Your installed software, settings and drives stay as they are."}
+                : "Writes only the stock bootloader and removes a kernel patch this flasher added, undoing this flasher's true black (on AGNOS 20.7 and later, comma's own fix stays). Your installed software, settings and drives stay as they are."}
               {' '}Works with the installed AGNOS version if this flasher knows its bootloader (AGNOS 15.1 and later; on 20.7 and later comma's fix is already built in).
             </span>
           </span>
         </label>
       )}
 
+      {isFour && bootloaderOnly && trueBlack && (
+        <label className="flex items-start gap-3 w-full sm:w-[38rem] max-w-full text-left cursor-pointer">
+          <input
+            type="checkbox"
+            checked={patchKernel}
+            onChange={(e) => setPatchKernel(e.target.checked)}
+            className="mt-1.5 h-4 w-4 accent-[#51ff00]"
+          />
+          <span>
+            <span className="text-lg">Keep it after the screen turns off <span className="text-sm text-gray-500">(experimental)</span></span>
+            <span className="block text-sm text-gray-600">
+              Also adds the panel register write to the installed kernel, which otherwise resets it the first time the
+              screen turns off and on (the -3.5 V setting doesn't need this). A kernel that already has a fix built in is left as it is. Lasts until a software
+              update replaces the kernel. Flashing the bootloader only again without this option removes it.
+            </span>
+          </span>
+        </label>
+      )}
+
       <button
-        onClick={() => canContinue && onSelect(selected, isFour && bootloaderOnly ? null : agnosVersion, isFour && trueBlack ? trueBlackVariant : null, isFour && bootloaderOnly, useFork ? fork : null)}
+        onClick={() => canContinue && onSelect(selected, isFour && bootloaderOnly ? null : agnosVersion, isFour && trueBlack ? trueBlackVariant : null, isFour && bootloaderOnly, useFork ? fork : null, isFour && bootloaderOnly && trueBlack && patchKernel)}
         disabled={!canContinue}
         className={`px-8 py-3 text-xl font-semibold rounded-full transition-colors ${
           canContinue
@@ -849,11 +880,13 @@ export default function Flash() {
   const [showDebugInfo, setShowDebugInfo] = useState(false)
   const [connected, setConnected] = useState(false)
   const [serial, setSerial] = useState(null)
+  const [notices, setNotices] = useState([]) // what a finished flash left undone
   const [selectedDevice, setSelectedDevice] = useState(null)
   const [agnosVersion, setAgnosVersion] = useState(null) // null = latest
   const [fork, setFork] = useState(null) // resolved fork branch whose AGNOS to flash, instead of agnosVersion
   const [trueBlack, setTrueBlack] = useState(null) // true black variant, or null
   const [bootloaderOnly, setBootloaderOnly] = useState(false)
+  const [patchKernel, setPatchKernel] = useState(false)
   const [wizardScreen, setWizardScreen] = useState('landing') // 'landing', 'device', 'zadig', 'connect', 'unbind', 'webusb', 'flash'
 
   const qdlManager = useRef(null)
@@ -880,6 +913,7 @@ export default function Flash() {
           onErrorChange: setError,
           onConnectionChange: setConnected,
           onSerialChange: setSerial,
+          onNoticesChange: setNotices,
         })
 
         // Initialize the manager
@@ -908,12 +942,13 @@ export default function Flash() {
   }
 
   // Handle device selection
-  const handleDeviceSelect = (deviceType, version, withTrueBlack, onlyBootloader, forkBranch) => {
+  const handleDeviceSelect = (deviceType, version, withTrueBlack, onlyBootloader, forkBranch, withKernelPatch) => {
     setSelectedDevice(deviceType)
     setAgnosVersion(version)
     setFork(forkBranch)
     setTrueBlack(withTrueBlack)
     setBootloaderOnly(onlyBootloader)
+    setPatchKernel(Boolean(withKernelPatch))
     if (isWindows) {
       setWizardScreen('zadig')
     } else {
@@ -943,7 +978,7 @@ export default function Flash() {
 
   // Handle WebUSB connect button
   const handleWebUSBConnect = () => {
-    qdlManager.current?.start(selectedDevice, agnosVersion, trueBlack, bootloaderOnly, fork)
+    qdlManager.current?.start(selectedDevice, agnosVersion, trueBlack, bootloaderOnly, fork, patchKernel)
   }
 
   // Handle going back in wizard
@@ -1093,6 +1128,11 @@ export default function Flash() {
       <span className="text-3xl font-mono font-light">{title}</span>
       <span className="text-xl px-8 max-w-xl text-center">
         {description}{discordLink}
+        {step === StepCode.DONE && notices.length > 0 && (
+          <span className="block mt-4 text-base text-gray-600">
+            {notices.map((notice) => <span key={notice} className="block">{notice}</span>)}
+          </span>
+        )}
         {error !== ErrorCode.NONE && hideRetry && !showDebugInfo && (
           <button
             onClick={() => setShowDebugInfo(true)}
@@ -1120,6 +1160,7 @@ export default function Flash() {
           fork={fork}
           trueBlack={trueBlack}
           bootloaderOnly={bootloaderOnly}
+          patchKernel={patchKernel}
           serial={serial}
           message={message}
           onClose={hideRetry ? () => setShowDebugInfo(false) : undefined}
