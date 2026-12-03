@@ -1106,6 +1106,12 @@ export default function Flash() {
   }
   let { status, description, bgColor = 'bg-gray-400', icon = bolt, iconStyle = 'invert', hideRetry = false, showDiscordHelp = false } = uiState
 
+  // The four goes back into QDL mode on every boot while port 1 is connected to a computer, so the reboot at the
+  // end lands in QDL mode again until that cable comes out
+  if (step === StepCode.DONE && selectedDevice === DeviceType.COMMA_4) {
+    description += ' Unplug port 1 (the cable to this computer) to start it; keep port 2 connected for power.'
+  }
+
   // Add qcserial hint for Linux + comma 3/3X only
   if (error === ErrorCode.LOST_CONNECTION && isLinux && selectedDevice === DeviceType.COMMA_3) {
     description += ' Did you forget to unbind the device from qcserial?'

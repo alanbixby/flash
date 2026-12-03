@@ -702,7 +702,12 @@ export class FlashManager {
     this.#setNotices(notices)
     this.#setStep(StepCode.FINALIZING)
     this.#setMessage('Rebooting')
-    await this.device.reset()
+    try {
+      await this.device.reset()
+    } catch (err) {
+      // Everything is written and checked; the device just didn't take the reboot command
+      console.warn('[Flash] Reboot failed; unplug the device to restart it', err)
+    }
     this.#setConnected(false)
     this.#setStep(StepCode.DONE)
   }
