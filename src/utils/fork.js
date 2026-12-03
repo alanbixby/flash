@@ -7,7 +7,9 @@ const COMMIT = /^[0-9a-f]{40}$/
 const PATH_PART = /^[\w.-]+$/
 
 /**
- * @typedef {{ host: 'github'|'gitlab', repo: string, branch: string }} ForkSource
+ * @typedef {{ host: 'github'|'gitlab', repo: string, branch: string|null, orRepo?: string }} ForkSource
+ *   branch: null for the repository's default branch
+ *   orRepo: for author/x, the repository author/x, whose default branch is used if author/openpilot has no branch x
  * @typedef {ForkSource & { commit: string, version: string, manifestUrl: string, images: object[] }} Fork
  */
 
@@ -27,6 +29,8 @@ function validRepo(host, repo) {
  * - https://github.com/owner/repo/tree/branch, https://gitlab.com/group/project/-/tree/branch
  * - github.com/owner/repo@branch, gitlab.com/group/project@branch, gitlab:group/project@branch
  * - owner/repo@branch (GitHub)
+ * - author/branch (GitHub, repo author/openpilot, as openpilot's tooling reads it; else the repository author/branch)
+ * - any of the repository forms without a branch: the default branch
  *
  * @param {string} input
  * @returns {ForkSource}
@@ -35,6 +39,7 @@ export function parseForkSource(input) {
   let text = input.trim()
   let host = 'github'
   let branch = null
+  let orRepo = null
   const url = text.match(/^(?:https?:\/\/)?(?:www\.)?(github\.com|gitlab\.com)\/(.+)$/i)
   if (url) {
     host = url[1].toLowerCase() === 'gitlab.com' ? 'gitlab' : 'github'
@@ -49,19 +54,28 @@ export function parseForkSource(input) {
   }
   if (branch === null) {
     const at = text.lastIndexOf('@')
-    if (at < 0) throw new Error('Add the branch, like owner/repo@branch')
-    branch = text.slice(at + 1)
-    text = text.slice(0, at)
+    if (at >= 0) {
+      branch = text.slice(at + 1)
+      text = text.slice(0, at)
+    } else if (!url && host === 'github' && text.includes('/') && !/^[^/]+\/openpilot\/*$/.test(text)) {
+      // author/branch, as openpilot's own tooling reads it: that author's fork named openpilot
+      const slash = text.indexOf('/')
+      branch = text.slice(slash + 1)
+      const asRepo = text.replace(/\/+$/, '').replace(/\.git$/, '')
+      if (validRepo('github', asRepo)) orRepo = asRepo // or it may be a repository, like sunnypilot/sunnypilot
+      text = `${text.slice(0, slash)}/openpilot`
+    }
+    // otherwise a repository without a branch: its default branch
   }
   const repo = text.replace(/\/+$/, '').replace(/\.git$/, '')
   if (!validRepo(host, repo)) throw new Error(`"${repo}" isn't a ${host === 'gitlab' ? 'GitLab' : 'GitHub'} repository path`)
-  if (!validBranch(branch)) throw new Error(`"${branch}" isn't a branch name`)
-  return { host, repo, branch }
+  if (branch !== null && !validBranch(branch)) throw new Error(`"${branch}" isn't a branch name`)
+  return orRepo && orRepo !== repo ? { host, repo, branch, orRepo } : { host, repo, branch }
 }
 
-async function request(url, { json = true, optional = false } = {}) {
+async function request(url, { json = true, optional = false, missing = [404] } = {}) {
   const response = await fetch(url, { credentials: 'omit', signal: AbortSignal.timeout(15000) })
-  if (response.status === 404 && optional) return null
+  if (optional && missing.includes(response.status)) return null
   if (!response.ok) throw new Error(`${new URL(url).hostname} answered HTTP ${response.status}`)
   return json ? response.json() : response.text()
 }
@@ -72,9 +86,42 @@ const gitlabProject = (repo) => `https://gitlab.com/api/v4/projects/${encodeURIC
 async function branchCommit({ host, repo, branch }) {
   const commit = host === 'gitlab'
     ? (await request(`${gitlabProject(repo)}/branches/${encodeURIComponent(branch)}`, { optional: true }))?.commit?.id
-    : (await request(`https://api.github.com/repos/${repo}/commits/${encodeURIComponent(branch)}`, { optional: true }))?.sha
-  if (!COMMIT.test(commit ?? '')) throw new Error(`Can't find branch ${branch} in ${repo} (it must be public)`)
-  return commit
+    // GitHub answers 422 ("No commit found") for a branch an existing repository doesn't have
+    : (await request(`https://api.github.com/repos/${repo}/commits/${encodeURIComponent(branch)}`, { optional: true, missing: [404, 422] }))?.sha
+  return COMMIT.test(commit ?? '') ? commit : null
+}
+
+/** The repository's default branch and its commit, or null if there's no such public repository */
+async function onDefaultBranch(host, repo) {
+  const info = await request(host === 'gitlab'
+    ? `https://gitlab.com/api/v4/projects/${encodeURIComponent(repo)}`
+    : `https://api.github.com/repos/${repo}`, { optional: true })
+  const branch = info?.default_branch
+  if (typeof branch !== 'string' || !validBranch(branch)) return null
+  const source = { host, repo, branch }
+  const commit = await branchCommit(source)
+  return commit ? { source, commit } : null
+}
+
+/**
+ * The branch's commit: the default branch's without a branch, and for author/x that isn't a branch of
+ * author/openpilot, the default branch of the repository author/x
+ *
+ * @param {ForkSource} source
+ * @returns {Promise<{ source: ForkSource, commit: string }>}
+ */
+async function findCommit({ orRepo, ...source }) {
+  const { host, repo, branch } = source
+  if (branch === null) {
+    const found = await onDefaultBranch(host, repo)
+    if (found) return found
+    throw new Error(`Can't find the repository ${repo} (it must be public)`)
+  }
+  const commit = await branchCommit(source)
+  if (commit) return { source, commit }
+  const found = orRepo && await onDefaultBranch(host, orRepo)
+  if (found) return found
+  throw new Error(`Can't find branch ${branch} in ${repo}${orRepo ? `, or a repository ${orRepo}` : ''} (it must be public)`)
 }
 
 /** URL of a file at a commit */
@@ -97,9 +144,9 @@ export function parseAgnosVersion(launchEnv) {
  * @param {ForkSource} source
  * @returns {Promise<Fork>}
  */
-export async function resolveFork(source) {
+export async function resolveFork(input) {
+  const { source, commit } = await findCommit(input)
   const { host, repo } = source
-  const commit = await branchCommit(source)
   const file = (path, options) => request(fileUrl(host, repo, commit, path), options)
 
   const version = parseAgnosVersion(await file('launch_env.sh', { json: false, optional: true }))

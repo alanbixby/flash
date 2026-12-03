@@ -624,7 +624,7 @@ function DevicePicker({ onSelect }) {
   }
 
   const forkStatus = (() => {
-    if (!forkText) return { text: 'A GitHub or GitLab branch, like owner/repo@branch. Flashes the AGNOS version that branch runs, instead of the one above.' }
+    if (!forkText) return { text: 'A GitHub or GitLab repository or branch: owner/repo (its default branch), owner/repo@branch, or author/branch (that author\'s openpilot). Flashes the AGNOS version that branch runs, instead of the one above.' }
     if (check.status === 'idle') return { text: 'Press Check to look up the AGNOS version this branch runs.' }
     if (check.status === 'checking') return { text: 'Checking…' }
     if (check.status === 'error') return { text: check.message, error: true }

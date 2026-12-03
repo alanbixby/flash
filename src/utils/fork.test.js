@@ -12,12 +12,17 @@ describe('parseForkSource', () => {
     ['https://github.com/commaai/openpilot/tree/feature/a-b', { host: 'github', repo: 'commaai/openpilot', branch: 'feature/a-b' }],
     ['sunnypilot/sunnypilot@staging', { host: 'github', repo: 'sunnypilot/sunnypilot', branch: 'staging' }],
     ['  github.com/commaai/openpilot.git@master ', { host: 'github', repo: 'commaai/openpilot', branch: 'master' }],
+    ['sunnypilot/staging', { host: 'github', repo: 'sunnypilot/openpilot', branch: 'staging', orRepo: 'sunnypilot/staging' }],
+    ['github:someone/feature/x', { host: 'github', repo: 'someone/openpilot', branch: 'feature/x' }],
+    ['github.com/sunnypilot/sunnypilot', { host: 'github', repo: 'sunnypilot/sunnypilot', branch: null }],
+    ['gitlab:group/project', { host: 'gitlab', repo: 'group/project', branch: null }],
+    ['sunnypilot/openpilot', { host: 'github', repo: 'sunnypilot/openpilot', branch: null }],
   ])('%s', (input, expected) => {
     expect(parseForkSource(input)).toEqual(expected)
   })
 
   test.each([
-    ['sunnypilot/sunnypilot', /branch/],
+    ['sunnypilot', /repository path/],
     ['a/b/c@main', /GitHub repository/],
     ['owner/repo@../x', /branch name/],
     ['owner/repo@a b', /branch name/],
@@ -86,6 +91,43 @@ describe('resolveFork', () => {
       [`${P}/files/${DIR}%2Fagnos.json/raw?ref=${COMMIT}`]: agnos,
     })
     await expect(resolveFork(source)).rejects.toThrow(/no full partition manifest/)
+  })
+
+  test('reads author/x as a branch of author/openpilot, or else as the repository author/x', async () => {
+    const GH = 'https://api.github.com/repos'
+    const RAW = 'https://raw.githubusercontent.com'
+    const files = (repo) => ({
+      [`${RAW}/${repo}/${COMMIT}/launch_env.sh`]: 'export AGNOS_VERSION="20.6.1"',
+      [`${RAW}/${repo}/${COMMIT}/${'openpilot/common/hardware/comma'}/agnos.json`]: agnos,
+      [`${RAW}/${repo}/${COMMIT}/${'openpilot/common/hardware/comma'}/all-partitions.json`]: partitions,
+    })
+    serve({ [`${GH}/sunnypilot/openpilot/commits/staging`]: { sha: COMMIT }, ...files('sunnypilot/openpilot') })
+    expect(await resolveFork(parseForkSource('sunnypilot/staging'))).toMatchObject({ repo: 'sunnypilot/openpilot', branch: 'staging', commit: COMMIT })
+    expect((await resolveFork(parseForkSource('sunnypilot/staging'))).orRepo).toBeUndefined()
+
+    serve({ [`${GH}/sunnypilot/sunnypilot`]: { default_branch: 'master' }, [`${GH}/sunnypilot/sunnypilot/commits/master`]: { sha: COMMIT }, ...files('sunnypilot/sunnypilot') })
+    expect(await resolveFork(parseForkSource('sunnypilot/sunnypilot'))).toMatchObject({ repo: 'sunnypilot/sunnypilot', branch: 'master', commit: COMMIT })
+
+    serve({})
+    await expect(resolveFork(parseForkSource('sunnypilot/nope'))).rejects.toThrow("Can't find branch nope in sunnypilot/openpilot, or a repository sunnypilot/nope")
+  })
+
+  test('uses the default branch when none is given', async () => {
+    serve({
+      'https://gitlab.com/api/v4/projects/StarPilotHQ%2Fstarpilot': { default_branch: 'stable' },
+      [`${P}/branches/stable`]: { commit: { id: COMMIT } },
+      [`${P}/files/launch_env.sh/raw?ref=${COMMIT}`]: 'export AGNOS_VERSION="20.6.1"',
+      [`${P}/files/${DIR}%2Fagnos.json/raw?ref=${COMMIT}`]: agnos,
+      [`${P}/files/${DIR}%2Fall-partitions.json/raw?ref=${COMMIT}`]: partitions,
+    })
+    expect(await resolveFork(parseForkSource('gitlab.com/StarPilotHQ/starpilot'))).toMatchObject({ repo: 'StarPilotHQ/starpilot', branch: 'stable', commit: COMMIT })
+    serve({})
+    await expect(resolveFork(parseForkSource('gitlab.com/StarPilotHQ/nope'))).rejects.toThrow("Can't find the repository StarPilotHQ/nope")
+  })
+
+  test("reports a branch an existing GitHub repository doesn't have as missing", async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{"message":"No commit found for SHA: nope"}', { status: 422 })))
+    await expect(resolveFork({ host: 'github', repo: 'sunnypilot/openpilot', branch: 'nope' })).rejects.toThrow("Can't find branch nope in sunnypilot/openpilot")
   })
 })
 
