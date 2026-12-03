@@ -139,7 +139,7 @@ ${consoleLogs.slice(-30).map(l => `[${l.time}] [${l.level}] ${l.message}`).join(
           </button>
         )}
       </div>
-      <pre className="bg-gray-900 text-gray-100 p-3 rounded text-xs overflow-x-auto max-h-32 sm:max-h-48 font-mono debug-scrollbar whitespace-pre-wrap break-all">
+      <pre className="bg-[#111827] text-[#f3f4f6] p-3 rounded text-xs overflow-x-auto max-h-32 sm:max-h-48 font-mono debug-scrollbar whitespace-pre-wrap break-all">
         {getDebugReport()}
       </pre>
       <button
@@ -297,7 +297,7 @@ function LinearProgress({ value, barColor }) {
 
 function DeviceState({ serial, agnosVersion, fork, trueBlack }) {
   return (
-    <div className="mt-8 p-3 px-4 border border-gray-200 bg-white text-black rounded-md flex flex-row items-center gap-2">
+    <div className="mt-8 p-3 px-4 border border-gray-200 bg-white rounded-md flex flex-row items-center gap-2">
       <svg
         xmlns="http://www.w3.org/2000/svg"
         viewBox="0 96 960 960"
@@ -370,7 +370,7 @@ function Stepper({ steps, currentStep, onStepClick, locked = false }) {
 function LandingPage({ onStart }) {
   return (
     <div className="wizard-screen flex flex-col items-center justify-center h-full gap-8 p-8">
-      <img src={comma} alt="comma" width={80} height={80} />
+      <img src={comma} alt="comma" width={80} height={80} className="dark:invert" />
       <div className="text-center">
         <h1 className="text-4xl font-bold mb-4">flash.bxb.gg</h1>
         <p className="text-xl text-gray-600 max-w-md">
@@ -526,7 +526,7 @@ function LinuxUnbind({ onNext }) {
       </div>
 
       <div className="relative w-full max-w-2xl">
-        <pre className="bg-gray-900 text-gray-100 p-4 rounded-lg text-sm overflow-x-auto font-mono">
+        <pre className="bg-[#111827] text-[#f3f4f6] p-4 rounded-lg text-sm overflow-x-auto font-mono">
           {DETACH_SCRIPT}
         </pre>
         <button
@@ -723,7 +723,7 @@ function DevicePicker({ onSelect }) {
           </datalist>
         </div>
         {selected && !(isFour && bootloaderOnly) && (
-          <p role="status" className={`w-full sm:w-[38rem] max-w-full text-sm text-center ${forkStatus.error ? 'text-red-600' : forkStatus.ok ? 'text-green-700' : 'text-gray-500'}`}>
+          <p role="status" className={`w-full sm:w-[38rem] max-w-full text-sm text-center ${forkStatus.error ? 'text-red-600 dark:text-red-400' : forkStatus.ok ? 'text-green-700 dark:text-green-400' : 'text-gray-500'}`}>
             {forkStatus.text}
           </p>
         )}

@@ -2,6 +2,48 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Tailwind's gray scale and white as RGB channels; dark mode swaps them (tailwind.config.js) */
+:root {
+  color-scheme: light;
+  --ink: 0 0 0;
+  --white: 255 255 255;
+  --gray-50: 249 250 251;
+  --gray-100: 243 244 246;
+  --gray-200: 229 231 235;
+  --gray-300: 209 213 219;
+  --gray-400: 156 163 175;
+  --gray-500: 107 114 128;
+  --gray-600: 75 85 99;
+  --gray-700: 55 65 81;
+  --gray-800: 31 41 55;
+  --gray-900: 17 24 39;
+  --gray-950: 3 7 18;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --ink: 236 237 240;
+    --white: 30 32 37;
+    --gray-50: 24 26 30;
+    --gray-100: 17 18 21;
+    --gray-200: 40 43 49;
+    --gray-300: 60 64 72;
+    --gray-400: 112 118 130;
+    --gray-500: 152 158 170;
+    --gray-600: 180 186 196;
+    --gray-700: 206 210 217;
+    --gray-800: 226 229 233;
+    --gray-900: 240 241 243;
+    --gray-950: 248 248 250;
+  }
+}
+
+body {
+  color: rgb(var(--ink));
+  background-color: rgb(var(--gray-100));
+}
+
 ::selection {
   background-color: #51ff00;
   color: black;

@@ -6,6 +6,13 @@ export default {
   ],
   theme: {
     extend: {
+      // Gray and white come from CSS variables (src/index.css) so the whole palette flips in dark mode;
+      // black stays black (text on the green buttons)
+      colors: {
+        white: 'rgb(var(--white) / <alpha-value>)',
+        gray: Object.fromEntries([50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950]
+          .map((shade) => [shade, `rgb(var(--gray-${shade}) / <alpha-value>)`])),
+      },
       backgroundImage: {
         'gradient-radial': 'radial-gradient(var(--tw-gradient-stops))',
         'gradient-conic':
