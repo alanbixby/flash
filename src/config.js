@@ -1,3 +1,5 @@
+import templates from './true-black-templates.json'
+
 const config = {
   manifests: {
     release_mici: 'https://raw.githubusercontent.com/commaai/openpilot/release-mici/openpilot/common/hardware/comma/all-partitions.json',
@@ -38,8 +40,12 @@ const config = {
   // Variants, built from the stock image by scripts/patch-true-black-xbl.py (`hash` is the unpacked image's sha256):
   // - comma (--comma): FE05:05 (OVSSDEF) = 00 in the boot-logo panel init, comma's own fix from AGNOS 20.7.
   // - bxb: the panel bit FE05:2A = 01, plus IBB DC41 = 0x95 (-3.5 V) while the panel rails are still off.
+  // - o03 to o23 (--ovss): comma's register with another value, FE05:05 = 03 to 23 (-5.2 V to -2.0 V, the panel's
+  //   range; OVSS_PULSES in src/utils/true-black.js). Not stored one by one: each is derived in the browser from its
+  //   family's template (true-black-templates.json, built by --ovss 14 --template) and checked against its own hash.
+  //   On AGNOS 20.7 and later the value of comma's own write is changed in place.
   trueBlackXbl: {
-    // AGNOS 20.7 and later: comma's xbl already has comma's fix; no bxb build yet
+    // AGNOS 20.7 and later: comma's xbl already has comma's fix; no bxb build
     f289f018c2fd1437f8e530cd6b986850a14078ce110c6c7b2fc18e8e06103729: {
       size: 3281232,
       stockUrl: 'https://commadist.azureedge.net/agnosupdate/xbl-f289f018c2fd1437f8e530cd6b986850a14078ce110c6c7b2fc18e8e06103729.img.xz',
@@ -69,6 +75,13 @@ const config = {
   loader: {
     url: 'https://raw.githubusercontent.com/commaai/flash/master/src/QDL/programmer.bin',
   },
+}
+
+// Custom voltage variants, derived from each family's template
+for (const [stock, { values, ...template }] of Object.entries(templates)) {
+  for (const [variant, { hash, crc }] of Object.entries(values)) {
+    config.trueBlackXbl[stock].variants[variant] = { hash, url: template.url, template: { ...template, crc, digits: variant.slice(1).toUpperCase() } }
+  }
 }
 
 export default config

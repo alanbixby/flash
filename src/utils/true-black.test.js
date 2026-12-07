@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import { gunzipSync } from 'node:zlib'
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
 import { describe, expect, test } from 'vitest'
@@ -7,7 +8,7 @@ import { XzReadableStream } from 'xz-decompress'
 import config from '../config'
 import catalog from '../agnos-catalog.json'
 import { ManifestImage, withTrueBlackXbl } from './manifest'
-import { planXbl as planXblFor } from './true-black'
+import { OVSS_PULSES, deriveXbl, ovssVariant, ovssVolts, planXbl as planXblFor, variantOvss } from './true-black'
 
 const STOCK = 'e8acf2a9cc7f0ce84cb803bfea9477f765c0d7b4daf26048e59651b9e6a7bfbb'
 const NATIVE = 'f289f018c2fd1437f8e530cd6b986850a14078ce110c6c7b2fc18e8e06103729' // AGNOS 20.7: comma's fix built in
@@ -40,12 +41,36 @@ describe('bundled true black bootloaders', () => {
   const builds = Object.entries(config.trueBlackXbl)
     .flatMap(([stock, family]) => Object.entries(family.variants).map(([variant, build]) => [stock, variant, build]))
     .filter(([, , build]) => build.url.startsWith('/'))
+  const unpack = async (url) => {
+    const bytes = readFileSync(join(process.cwd(), 'public', url))
+    return new Uint8Array(await new Response(new XzReadableStream(new Response(bytes).body)).arrayBuffer())
+  }
+  const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex')
+  // The UEFI volume inside an xbl: ELF segment 11, FFS file at 0x2b4d8, a GUID-defined section holding a gzip stream
+  const volume = (image, crcAt) => {
+    const view = new DataView(image.buffer, image.byteOffset)
+    const phoff = Number(view.getBigUint64(0x20, true))
+    const segment = Number(view.getBigUint64(phoff + 11 * view.getUint16(0x36, true) + 8, true))
+    const section = segment + 0x2b4d8 + 24
+    return gunzipSync(image.subarray(section + view.getUint16(section + 20, true), crcAt + 8))
+  }
   for (const [stock, variant, build] of builds) {
     test(`the ${variant} build replacing ${stock.slice(0, 8)} unpacks to its hash`, async () => {
-      const bytes = readFileSync(join(process.cwd(), 'public', build.url))
-      const stream = new XzReadableStream(new Response(bytes).body)
-      const unpacked = Buffer.from(await new Response(stream).arrayBuffer())
-      expect(createHash('sha256').update(unpacked).digest('hex')).toBe(build.hash)
+      if (!build.template) return expect(sha256(await unpack(build.url))).toBe(build.hash)
+      // Derived from its template: matches its hash, and its volume is the template's with only the value changed
+      const template = await unpack(build.template.url)
+      expect(sha256(template)).toBe(build.template.hash)
+      const derived = await deriveXbl(template, build)
+      expect(sha256(derived)).toBe(build.hash)
+      const [before, after] = [volume(template, build.template.crcAt), volume(derived, build.template.crcAt)]
+      const changed = [...after.keys()].filter((i) => before[i] !== after[i])
+      expect(after.length).toBe(before.length)
+      expect(changed.length).toBeLessThanOrEqual(2)
+      const before05 = Buffer.from(' 39 FE 05\n FF 0A\n 39 05 ')
+      expect(after.indexOf(before05)).toBe(after.lastIndexOf(before05))
+      const at = after.indexOf(before05) + before05.length
+      expect(after.subarray(at, at + 2).toString()).toBe(build.template.digits)
+      expect(changed.every((i) => i === at || i === at + 1)).toBe(true)
     })
   }
 })
@@ -100,6 +125,16 @@ describe('planXbl', () => {
     expect(planXbl(NATIVE, 'bxb', builds)).toBeNull()
   })
 
+  test('every family has a custom voltage build for each offered pulse count, including AGNOS 20.7', () => {
+    for (const family of Object.values(builds)) {
+      for (const pulses of OVSS_PULSES) expect(Object.keys(family.variants)).toContain(ovssVariant(pulses))
+    }
+    expect(planXbl(NATIVE, 'o14', builds)).toEqual(pick(builds[NATIVE].variants.o14, builds[NATIVE]))
+    expect(planXbl(builds[NATIVE].variants.o14.hash, 'o12', builds)).toEqual(pick(builds[NATIVE].variants.o12, builds[NATIVE]))
+    expect(planXbl(builds[NATIVE].variants.o14.hash, null, builds)).toEqual({ hash: NATIVE, url: builds[NATIVE].stockUrl, size: 3281232 })
+    expect(planXbl(commaA.hash, 'o14', builds)).toEqual(pick(familyA.variants.o14, familyA))
+  })
+
   test('refuses an unknown bootloader or variant', () => {
     expect(planXbl('0'.repeat(64), 'comma', builds)).toBeNull()
     expect(planXbl('0'.repeat(64), null, builds)).toBeNull()
@@ -108,5 +143,23 @@ describe('planXbl', () => {
 
   test('stock images come from comma and match their hash', () => {
     for (const [stock, build] of Object.entries(builds)) expect(build.stockUrl).toBe(`https://commadist.azureedge.net/agnosupdate/xbl-${stock}.img.xz`)
+  })
+})
+
+describe('custom voltage', () => {
+  test('maps pulse counts to volts and variants', () => {
+    expect(OVSS_PULSES.length).toBe(33)
+    expect([OVSS_PULSES[0], OVSS_PULSES.at(-1)].map(ovssVolts)).toEqual([-5.2, -2]) // the panel's ELVSS range
+    expect(ovssVolts(0x05)).toBe(-5)
+    expect(ovssVolts(0x0f)).toBe(-4)
+    expect(ovssVolts(0x14)).toBe(-3.5)
+    expect(ovssVariant(0x14)).toBe('o14')
+    expect(ovssVariant(0x03)).toBe('o03')
+    expect(OVSS_PULSES.every((pulses) => variantOvss(ovssVariant(pulses)) === pulses)).toBe(true)
+    expect(variantOvss('o14')).toBe(0x14)
+    expect(variantOvss('o24')).toBeNull() // outside the panel's range
+    expect(variantOvss('o3')).toBeNull()
+    expect(variantOvss('comma')).toBeNull()
+    expect(variantOvss(null)).toBeNull()
   })
 })

@@ -70,6 +70,12 @@ export class ManifestImage {
    */
   verifySha256 = null
 
+  /**
+   * For a custom voltage xbl: the build to derive from the downloaded template (see deriveXbl), or null
+   * @type {import('./true-black').XblBuild|null}
+   */
+  xblTemplate = null
+
   constructor(json) {
     this.name = json.name
     this.partitionName = json.name.startsWith('userdata_') ? 'userdata' : json.name
@@ -111,13 +117,15 @@ export function withTrueBlackXbl(images, xbls, variant) {
   const family = xbl && xbls[xbl.hash]
   const build = family && Object.hasOwn(family.variants, variant) ? family.variants[variant] : null
   if (!build) return null
+  const download = build.template ?? build // a derived build downloads its template (see deriveXbl)
   const patched = Object.assign(Object.create(ManifestImage.prototype), xbl, {
     hash: build.hash,
-    fileName: `xbl-${build.hash}.img`,
-    archiveUrl: build.url,
-    archiveFileName: build.url.split('/').pop(),
-    compressed: build.url.endsWith('.xz'),
+    fileName: `xbl-${download.hash}.img`,
+    archiveUrl: download.url,
+    archiveFileName: download.url.split('/').pop(),
+    compressed: download.url.endsWith('.xz'),
     verifySha256: build.hash,
+    xblTemplate: build.template ? build : null,
   })
   return images.map((image) => (image === xbl ? patched : image))
 }

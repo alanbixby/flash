@@ -3,7 +3,7 @@ import { usbClass } from '@commaai/qdl/usblib'
 
 import { getManifest, ManifestImage, withTrueBlackXbl } from './manifest'
 import { isKnownBootChain } from './fork'
-import { fetchVerifiedImage, planXbl, readPartition, sha256Hex } from './true-black'
+import { deriveXbl, fetchXblBuild, ovssVolts, planXbl, readPartition, sha256Hex, variantOvss } from './true-black'
 import { bootImageLength, bootPatchMark, patchBootImage } from './boot-patch'
 import config from '../config'
 import catalog from '../agnos-catalog.json'
@@ -37,6 +37,7 @@ export const DeviceType = {
 
 // For messages about the kernel patch
 const FIX_NAMES = { comma: "comma's fix", bxb: 'panel bit fix' }
+const fixName = (fix) => FIX_NAMES[fix] ?? (variantOvss(fix) ? `${ovssVolts(variantOvss(fix)).toFixed(1)} V setting` : fix)
 
 export const ErrorCode = {
   UNKNOWN: -1,
@@ -533,7 +534,14 @@ export class FlashManager {
 
         this.#setMessage(`Downloading ${image.name}`)
         await this.imageManager.downloadImage(image, onDownload)
-        const blob = await this.imageManager.getImage(image)
+        let blob = await this.imageManager.getImage(image)
+        if (image.xblTemplate) {
+          // A custom voltage xbl: the download is its template; check that, then derive the build (checked below too)
+          this.#setMessage(`Verifying ${image.name}`)
+          const template = new Uint8Array(await blob.arrayBuffer())
+          if (await sha256Hex(template) !== image.xblTemplate.template.hash) throw new Error(`${image.name} template does not match its expected hash`)
+          blob = new Blob([await deriveXbl(template, image.xblTemplate)])
+        }
         if (image.verifySha256) {
           this.#setMessage(`Verifying ${image.name}`)
           if (await sha256Hex(await blob.arrayBuffer()) !== image.verifySha256) throw new Error(`${image.name} does not match its expected hash`)
@@ -638,7 +646,7 @@ export class FlashManager {
           } else if (bootVariant && result.state.startsWith('kernel already has')) {
             // Already has the chosen fix: nothing to say. Has the other one: it keeps that (one fix per kernel)
             const fix = result.state.split(' ').pop()
-            if (fix !== bootVariant) notices.push(`${name} keeps the ${FIX_NAMES[fix]} its kernel already has built in (one fix per kernel).`)
+            if (fix !== bootVariant) notices.push(`${name} keeps the ${fixName(fix)} its kernel already has built in (one fix per kernel).`)
           }
         } catch (err) {
           if (cantPatch(name, err)) return
@@ -646,10 +654,10 @@ export class FlashManager {
       }
 
       const images = new Map()
-      for (const { hash, url } of plans.filter((p) => p.current !== p.hash)) {
-        if (images.has(hash)) continue
+      for (const plan of plans.filter((p) => p.current !== p.hash)) {
+        if (images.has(plan.hash)) continue
         this.#setMessage('Downloading xbl')
-        images.set(hash, await fetchVerifiedImage(url, hash))
+        images.set(plan.hash, await fetchXblBuild(plan))
       }
 
       for (const [i, { name, current, hash, size }] of plans.entries()) {
