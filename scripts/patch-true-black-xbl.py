@@ -1,9 +1,23 @@
 #!/usr/bin/env python3
 """Build a comma four xbl with the full true black fix applied from the boot logo on.
 
-Usage: python3 -I scripts/patch-true-black-xbl.py [--panel-only | --comma] STOCK_XBL OUT_XBL   (STOCK_XBL: e8acf2a9... or dd45c0fe...)
+Usage: python3 -I scripts/patch-true-black-xbl.py [--panel-only | --comma | --ovss HEX] STOCK_XBL OUT_XBL
+  STOCK_XBL: e8acf2a9... or dd45c0fe... (AGNOS 15.1 to 20.6), or for --ovss also f289f018... (AGNOS 20.7 and later)
 
-Two changes, both in DisplayDxe and both only on the comma four's (DWO panel, AMOLED) path:
+--comma: comma's own fix (AGNOS 20.7, agnos-kernel-sdm845 #160) instead of the two changes below: `39 05 00` + a 10 ms
+delay right after `39 FE 05`, so FE05:05 (OVSSDEF, Raydium RM67162 user guide p. 198) = 00 and the panel sends no SWIRE
+pulses, which leaves the IBB at its -4.0 V default. Panel only; no voltage override.
+
+--ovss HEX: the same register with another pulse count, FE05:05 = HEX (03 to 23): the IBB moves to
+-5.4 V + 0.1 V per pulse after the first, so 03 = -5.2 V ... 0F = -4.0 V ... 14 = -3.5 V ... 23 = -2.0 V, the panel's
+ELVSS range (DWO DO0200FAT06 spec 6.1). Panel only.
+
+--ovss HEX --template META.json: the same image, compressed so that the value can be changed without recompressing
+(see TEMPLATE_DIGITS), and META.json listing where to write and what to expect for every value in OVSS_RANGE. On the 15.1-20.6
+images the write is inserted as --comma does; AGNOS 20.7's image already has comma's `39 05 00`, whose value is changed
+in place (same length).
+
+Without either flag, two changes, both in DisplayDxe and both only on the comma four's (DWO panel, AMOLED) path:
 
 1. Panel bit. In the DWO panel XML, `39 2A 01` + a 10 ms delay is inserted right after `39 FE 05`,
    matching the on-command added by agnos-kernel-sdm845 PR #1. To keep the XML the same length (its
@@ -35,9 +49,16 @@ import zlib
 
 # Every comma four (mici) AGNOS build from 15.1 to 20.6 ships one of these two stock xbl images.
 STOCK_SHA256 = {
-  'e8acf2a9cc7f0ce84cb803bfea9477f765c0d7b4daf26048e59651b9e6a7bfbb',  # AGNOS 18.1.1 and later
+  'e8acf2a9cc7f0ce84cb803bfea9477f765c0d7b4daf26048e59651b9e6a7bfbb',  # AGNOS 18.1.1 to 20.6.1
   'dd45c0febdf0e022dab82ed0219370a86e8e6c0dfabfe29f3dab7eb1174d6bc6',  # AGNOS 15.1 to 18.1
 }
+# AGNOS 20.7 and later: comma's fix is already in its panel XML (COMMA_SEQ, XML 0x956 bytes). Only --ovss applies.
+NATIVE_COMMA_SHA256 = {'f289f018c2fd1437f8e530cd6b986850a14078ce110c6c7b2fc18e8e06103729'}
+OVSS_RANGE = range(0x03, 0x24)  # FE05:05 pulse counts --ovss accepts: -5.2 V to -2.0 V, the panel's ELVSS range
+# --template: the two hex digits of the value sit alone in a stored (uncompressed) deflate block, so the flasher can
+# derive any OVSS_RANGE value from one image: write the digits, the gzip CRC-32 (listed per value) and the segment's
+# SHA-256 in the MBN hash table, then check the image against the SHA-256 listed for that value.
+TEMPLATE_DIGITS = 2
 SEG = 11                      # ELF segment holding the 2 MiB UEFI FD
 FV_FILE = 0x2b4d8             # FFS file (FV_IMAGE) wrapping the gzip section, offset inside the FD
 OLD_SEQ = b'<DSIInitSequence> 39 FE 05\n FF 0A\n'
@@ -191,6 +212,10 @@ NEW_SEQ = b'<DSIInitSequence> 39 FE 05\n FF 0A\n 39 2A 01\n FF 0A\n'
 COMMA_SEQ = b'<DSIInitSequence> 39 FE 05\n FF 0A\n 39 05 00\n FF 0A\n'
 
 
+def ovss_seq(pulses):
+  return b'<DSIInitSequence> 39 FE 05\n FF 0A\n 39 05 %02X\n FF 0A\n' % pulses
+
+
 def fail(msg):
   sys.exit('error: ' + msg)
 
@@ -319,25 +344,26 @@ def patch_voltage(body):
   return body[:pe0] + bytes(pe) + body[pe_end:], hook, cave
 
 
-def patch_displaydxe(fv, voltage, new_seq=NEW_SEQ):
+def patch_displaydxe(fv, voltage, new_seq=NEW_SEQ, old_seq=OLD_SEQ, xml_len=0x945):
   for off, size in walk_ffs(fv):
     if ui_name(fv, off, size) != 'DisplayDxe':
       continue
     body = bytes(fv[off:off + size])
-    if body.count(OLD_SEQ) != 1:
+    if body.count(OLD_SEQ) != 1 or body.count(old_seq) != 1:
       fail('DWO init sequence not found exactly once')
     start = body.index(b'<?xml version="1.0" encoding="utf-8"?><PanelDescription>DWO DO0200FAT06')
     end = body.index(b'\0', start)  # NUL-terminated; DisplayDxe's panel table stores this length
     xml = body[start:end]
-    if len(xml) != 0x945 or not xml.rstrip().endswith(b'</Group>'):
+    if len(xml) != xml_len or not xml.rstrip().endswith(b'</Group>') or xml.count(old_seq) != 1:
       fail('unexpected DWO XML bounds')
-    grow = len(new_seq) - len(OLD_SEQ)
+    grow = len(new_seq) - len(old_seq)
     timing_end = xml.index(b'</Group>')
     head, rest = xml[:timing_end], xml[timing_end:]
-    if head.count(b'> <') < grow:
+    if grow < 0 or head.count(b'> <') < grow:
       fail('not enough whitespace to absorb the insertion')
-    head = head.replace(b'> <', b'><', grow)
-    new = head + rest.replace(OLD_SEQ, new_seq)
+    if grow:
+      head = head.replace(b'> <', b'><', grow)
+    new = head + rest.replace(old_seq, new_seq)
     if len(new) != len(xml):
       fail('length mismatch after patch')
     body = body[:start] + new + body[end:]
@@ -356,14 +382,77 @@ def patch_displaydxe(fv, voltage, new_seq=NEW_SEQ):
   fail('DisplayDxe not found')
 
 
+def apply_template(img, meta, pulses):
+  """What the flasher does (src/utils/true-black.js): the value's digits, its CRC-32, the segment hash"""
+  out = bytearray(img)
+  out[meta['digitsAt']:meta['digitsAt'] + TEMPLATE_DIGITS] = b'%02X' % pulses
+  out[meta['crcAt']:meta['crcAt'] + 4] = struct.pack('<I', meta['values']['o%02x' % pulses]['crc'])
+  off, size = meta['segment']
+  out[meta['segmentHashAt']:meta['segmentHashAt'] + 32] = hashlib.sha256(bytes(out[off:off + size])).digest()
+  return out
+
+
+def write_template_meta(path, img, inner, v, digits_at, crc_at, segment, segment_hash_at, template_pulses):
+  import json
+  meta = {'digitsAt': digits_at, 'crcAt': crc_at, 'segment': list(segment), 'segmentHashAt': segment_hash_at, 'values': {}}
+  if bytes(img[digits_at:digits_at + TEMPLATE_DIGITS]) != b'%02X' % template_pulses:
+    fail('template digits not where expected')
+  for pulses in OVSS_RANGE:
+    expect = bytearray(inner)
+    expect[v:v + TEMPLATE_DIGITS] = b'%02X' % pulses
+    meta['values']['o%02x' % pulses] = {'crc': zlib.crc32(expect)}
+    out = apply_template(img, meta, pulses)
+    # Check the derived image: its volume unpacks to the template's with only the digits changed
+    off, size = segment
+    fd = bytes(out[off:off + size])
+    d = zlib.decompressobj(31)
+    gz_from = FV_FILE + 24 + struct.unpack_from('<H', fd, FV_FILE + 24 + 20)[0]
+    if d.decompress(fd[gz_from:]) != bytes(expect) or not d.eof:
+      fail('derived image for %02X does not unpack to the expected volume' % pulses)
+    meta['values']['o%02x' % pulses]['hash'] = hashlib.sha256(out).hexdigest()
+  if meta['values']['o%02x' % template_pulses]['hash'] != hashlib.sha256(img).hexdigest():
+    fail('template does not derive to itself')
+  open(path, 'w').write(json.dumps(meta, indent=1) + '\n')
+
+
 def main():
   args = sys.argv[1:]
+  ovss = None
+  if '--ovss' in args:
+    i = args.index('--ovss')
+    try:
+      ovss = int(args[i + 1], 16)
+    except (IndexError, ValueError):
+      fail('--ovss needs a hex pulse count')
+    if ovss not in OVSS_RANGE:
+      fail('--ovss must be %02X to %02X' % (OVSS_RANGE[0], OVSS_RANGE[-1]))
+    del args[i:i + 2]
+  meta_path = None
+  if '--template' in args:
+    i = args.index('--template')
+    if ovss is None or i + 1 >= len(args):
+      fail('--template needs --ovss and a META.json path')
+    meta_path = args[i + 1]
+    del args[i:i + 2]
   comma = '--comma' in args
-  voltage = '--panel-only' not in args and not comma
-  stock_path, out_path = [a for a in args if a not in ('--panel-only', '--comma')]
+  if sum(flag in args for flag in ('--panel-only', '--comma')) + (ovss is not None) > 1:
+    fail('use at most one of --panel-only, --comma and --ovss')
+  voltage = '--panel-only' not in args and not comma and ovss is None
+  paths = [a for a in args if a not in ('--panel-only', '--comma')]
+  if len(paths) != 2 or any(p.startswith('--') for p in paths):
+    fail(__doc__.split('\n\n')[1])
+  stock_path, out_path = paths
   img = bytearray(open(stock_path, 'rb').read())
-  if hashlib.sha256(img).hexdigest() not in STOCK_SHA256:
-    fail('input is not a known stock comma four xbl')
+  stock_hash = hashlib.sha256(img).hexdigest()
+  native = stock_hash in NATIVE_COMMA_SHA256
+  if stock_hash not in STOCK_SHA256 and not (native and ovss is not None):
+    fail('input is not a known stock comma four xbl' + (' for this option (AGNOS 20.7 and later take only --ovss)' if native else ''))
+  if ovss is None:
+    seqs = dict(new_seq=COMMA_SEQ if comma else NEW_SEQ)
+  elif native:
+    seqs = dict(new_seq=ovss_seq(ovss), old_seq=COMMA_SEQ, xml_len=0x956)
+  else:
+    seqs = dict(new_seq=ovss_seq(ovss))
 
   phoff, = struct.unpack_from('<Q', img, 0x20)
   phentsize, phnum = struct.unpack_from('<HH', img, 0x36)
@@ -385,12 +474,25 @@ def main():
   fv_off = 8
   fv_len = struct.unpack_from('<Q', inner, fv_off + 0x20)[0]
   fv = inner[fv_off:fv_off + fv_len]
-  old_xml, new_xml, hook, cave = patch_displaydxe(fv, voltage, COMMA_SEQ if comma else NEW_SEQ)
+  old_xml, new_xml, hook, cave = patch_displaydxe(fv, voltage, **seqs)
   inner[fv_off:fv_off + fv_len] = fv
 
   # Recompress with the same gzip header shape (mtime 0, no flags, OS 3)
   c = zlib.compressobj(9, zlib.DEFLATED, -15, 9)
-  deflated = c.compress(bytes(inner)) + c.flush()
+  if meta_path is None:
+    deflated = c.compress(bytes(inner)) + c.flush()
+  else:
+    # Value digits in a stored block of their own: deflate up to them (sync flush: byte aligned, not final), a stored
+    # block header (BFINAL 0, BTYPE 00, then LEN and its complement), the digits, then the rest as a new deflate run
+    # (no back references across the digits, so changing them changes nothing else)
+    v = bytes(inner).find(ovss_seq(ovss)) + len(ovss_seq(ovss)) - len(b'XX\n FF 0A\n')
+    if bytes(inner).count(ovss_seq(ovss)) != 1 or inner[v:v + TEMPLATE_DIGITS] != b'%02X' % ovss:
+      fail('value digits not found exactly once')
+    head = c.compress(bytes(inner[:v])) + c.flush(zlib.Z_SYNC_FLUSH)
+    c2 = zlib.compressobj(9, zlib.DEFLATED, -15, 9)
+    deflated = head + struct.pack('<BHH', 0, TEMPLATE_DIGITS, 0xffff ^ TEMPLATE_DIGITS) + bytes(inner[v:v + TEMPLATE_DIGITS])
+    digits_in_gz = 10 + len(deflated) - TEMPLATE_DIGITS
+    deflated += c2.compress(bytes(inner[v + TEMPLATE_DIGITS:])) + c2.flush()
   gz = b'\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x03' + deflated + struct.pack('<II', zlib.crc32(inner), len(inner) & 0xffffffff)
   if zlib.decompress(gz, 31) != bytes(inner):
     fail('gzip round trip failed')
@@ -423,6 +525,9 @@ def main():
   img[table + 32 * SEG:table + 32 * (SEG + 1)] = hashlib.sha256(bytes(fd)).digest()
 
   open(out_path, 'wb').write(img)
+  if meta_path is not None:
+    write_template_meta(meta_path, img, inner, v, seg_off + gz_start + digits_in_gz, seg_off + gz_start + len(gz) - 8,
+                        (seg_off, seg_size), table + 32 * SEG, ovss)
   print('patched DWO init sequence:')
   print('  before:', old_xml[old_xml.index(b'<DSIInitSequence>'):][:60])
   print('  after: ', new_xml[new_xml.index(b'<DSIInitSequence>'):][:72])
