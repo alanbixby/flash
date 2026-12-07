@@ -4,6 +4,7 @@ import { FlashManager, StepCode, ErrorCode, DeviceType, PICKER_DEVICES, getAgnos
 import { isKnownBootChain, parseForkSource, resolveFork } from '../utils/fork'
 import { useImageManager } from '../utils/image'
 import { isLinux, isWindows } from '../utils/platform'
+import { DEFAULT_OVSS, OVSS_PULSES, RECOMMENDED_OVSS, ovssVariant, ovssVolts, variantOvss } from '../utils/true-black'
 import config from '../config'
 
 import comma from '../assets/comma.svg'
@@ -89,7 +90,7 @@ function DebugInfo({ error, step, selectedDevice, agnosVersion, fork, trueBlack,
     return `## Bug Report - flash.bxb.gg (unofficial build of flash.comma.ai)
 
 **Device:** ${deviceName}
-**AGNOS:** ${bootloaderOnly ? `installed (bootloader only${patchKernel ? ', kernel patched' : ''})` : fork ? `${fork.version} from ${fork.host} ${fork.repo}@${fork.branch} (${fork.commit.slice(0, 7)})` : agnosVersion || 'latest'}${trueBlack ? ` (true black bootloader: ${trueBlack})` : ''}
+**AGNOS:** ${bootloaderOnly ? `installed (bootloader only${patchKernel ? ', kernel patched' : ''})` : fork ? `${fork.version} from ${fork.host} ${fork.repo}@${fork.branch} (${fork.commit.slice(0, 7)})` : agnosVersion || 'latest'}${trueBlack ? ` (true black bootloader: ${trueBlackLabel(trueBlack)}, ${trueBlack})` : ''}
 **Serial:** ${serial || 'N/A'}
 **Error:** ${errorName}
 **Step:** ${stepName}
@@ -325,7 +326,7 @@ function DeviceState({ serial, agnosVersion, fork, trueBlack }) {
       {fork
         ? <span className="font-mono text-gray-500">· AGNOS {fork.version} ({fork.repo}@{fork.branch})</span>
         : agnosVersion && <span className="font-mono text-gray-500">· AGNOS {agnosVersion}</span>}
-      {trueBlack && <span className="font-mono text-gray-500">· true black ({trueBlack})</span>}
+      {trueBlack && <span className="font-mono text-gray-500">· true black ({trueBlackLabel(trueBlack)})</span>}
     </div>
   )
 }
@@ -594,19 +595,99 @@ function AgnosVersionOptions({ versions }) {
   })
 }
 
-// True black bootloader variants (config.trueBlackXbl)
+// True black bootloader options (config.trueBlackXbl variants; `custom` picks one of the oXX variants by voltage)
 const TRUE_BLACK_VARIANTS = [
   {
+    id: 'custom',
+    title: 'Custom voltage',
+    description: "comma's documented panel register (FE05:05, OVSSDEF) with another pulse count, so the panel asks for the supply voltage you pick, from -4.0 V (comma's voltage) to -3.5 V. Less negative is blacker, but dark grays and dim reds fade sooner. -3.5 V looked best on the one unit tested. Panel setting only.",
+  },
+  {
     id: 'comma',
-    title: "comma's fix",
-    description: 'Sets the panel register comma uses in AGNOS 20.7 (FE05:05 = 00), so the panel asks for a less negative supply voltage (about -4 V). Panel setting only.',
+    title: 'AGNOS 20.7 fix',
+    description: "comma's own fix from AGNOS 20.7 (FE05:05 = 00): the panel sends no voltage pulses, which leaves the supply at its -4.0 V default. Keeps the most shadow detail, with some red glow left. Panel setting only.",
   },
   {
     id: 'bxb',
-    title: 'Panel bit + -3.5 V',
-    description: 'Sets the panel bit FE05:2A = 01 and has the bootloader force the panel supply to -3.5 V (which lasts until the next reboot). Blacker, but dark grays lose some detail.',
+    title: 'bxb fix (hacky)',
+    description: 'The original -3.5 V experiment: an undocumented panel bit (FE05:2A = 01) plus a direct write to an unpublished PMIC register that forces the supply to -3.5 V (it lasts until the device is fully powered off). Looks the same as the custom voltage at -3.5 V. Not available for AGNOS 20.7 and later.',
   },
 ]
+
+/** The config.trueBlackXbl variant for a picker choice */
+const trueBlackVariantFor = (choice, ovss) => (choice === 'custom' ? ovssVariant(ovss) : choice)
+
+/** A variant as people read it */
+function trueBlackLabel(variant) {
+  const ovss = variantOvss(variant)
+  if (ovss !== null) return `${ovssVolts(ovss).toFixed(1)} V`
+  return { comma: 'AGNOS 20.7 fix', bxb: 'bxb fix' }[variant] ?? variant
+}
+
+// Custom voltage slider: the tested range (RECOMMENDED_OVSS) by default; behind a toggle, the panel's whole ELVSS
+// range, with the tested range marked green and the rest yellow
+const isRecommended = (pulses) => pulses >= RECOMMENDED_OVSS[0] && pulses <= RECOMMENDED_OVSS[1]
+const STANDARD_OVSS = OVSS_PULSES.filter(isRecommended) // -4.0 V to -3.5 V
+const FULL_TICKS = OVSS_PULSES.filter((pulses) => (pulses - 3) % 5 === 2) // -5.0, -4.5 ... -2.0 V
+
+function voltageNote(pulses) {
+  if (pulses === DEFAULT_OVSS) return 'Recommended: the blackest setting tested without losing dark detail.'
+  if (isRecommended(pulses)) return pulses === RECOMMENDED_OVSS[0]
+    ? "The same supply voltage as comma's fix: some red glow left, the most shadow detail."
+    : 'Between -4.0 V (more shadow detail, a little glow) and -3.5 V (blacker).'
+  if (pulses < RECOMMENDED_OVSS[0]) return `Outside the tested range: more negative than comma's -4.0 V, so more red glow in black areas (the factory setting is -5.0 V).`
+  return `Outside the tested range: less negative than -3.5 V. Black barely changes, but dark grays, dim reds and greens fade or vanish (on the unit tested, -3.3 V kept about half of -3.5 V's dark-gray light, and -2.4 V lost most dark content).`
+}
+
+function VoltagePicker({ value, onChange, fullRange, onFullRange }) {
+  const steps = fullRange ? OVSS_PULSES : STANDARD_OVSS
+  const ticks = fullRange ? FULL_TICKS : STANDARD_OVSS
+  const pct = (pulses) => ((steps.indexOf(pulses) / (steps.length - 1)) * 100).toFixed(2)
+  const ok = isRecommended(value)
+  const [lo, hi] = RECOMMENDED_OVSS.map(pct)
+  const align = (pulses) => (pulses === steps[0] ? '' : pulses === steps.at(-1) ? '-translate-x-full' : '-translate-x-1/2')
+  return (
+    <div className="flex flex-col gap-1 pl-7 text-sm text-gray-600">
+      <input
+        type="range"
+        min={0}
+        max={steps.length - 1}
+        step={1}
+        value={Math.max(0, steps.indexOf(value))}
+        onChange={(e) => onChange(steps[Number(e.target.value)])}
+        aria-label="Panel supply voltage"
+        aria-valuetext={`${ovssVolts(value).toFixed(1)} volts${ok ? '' : ', outside the tested range'}`}
+        className={`w-full ${ok ? 'accent-[#51ff00]' : 'accent-yellow-500'}`}
+      />
+      <div aria-hidden="true" className="relative mx-2 h-1.5 rounded-full" style={{ background: fullRange ? `linear-gradient(to right, rgb(234 179 8) ${lo}%, #51ff00 ${lo}%, #51ff00 ${hi}%, rgb(234 179 8) ${hi}%)` : '#51ff00' }}>
+        {steps.map((pulses) => (
+          <span key={pulses} className={`absolute top-1.5 w-px ${ticks.includes(pulses) ? 'h-2 bg-gray-500' : 'h-1 bg-gray-400'}`} style={{ left: `${pct(pulses)}%` }} />
+        ))}
+      </div>
+      <div aria-hidden="true" className="relative mx-2 h-4 font-mono text-xs">
+        {ticks.map((pulses) => (
+          <span key={pulses} className={`absolute ${align(pulses)}`} style={{ left: `${pct(pulses)}%` }}>{ovssVolts(pulses).toFixed(1)}</span>
+        ))}
+      </div>
+      <span className={ok ? '' : 'text-yellow-700 dark:text-yellow-400'}>
+        <span className="font-mono">{ovssVolts(value).toFixed(1)} V · FE05:05 = {value.toString(16).toUpperCase().padStart(2, '0')}</span>
+        {' · '}{voltageNote(value)}
+      </span>
+      <label className="flex items-center gap-2 mt-1 cursor-pointer">
+        <input
+          type="checkbox"
+          checked={fullRange}
+          onChange={(e) => {
+            onFullRange(e.target.checked)
+            if (!e.target.checked && !isRecommended(value)) onChange(DEFAULT_OVSS)
+          }}
+          className="h-4 w-4 accent-yellow-500"
+        />
+        <span>Show the panel's full range, -5.2 V to -2.0 V (untested outside -4.0 V to -3.5 V)</span>
+      </label>
+    </div>
+  )
+}
 
 // The picker's choices, kept for this tab so Retry (which reloads the page) starts from them. Only Retry restores
 // them, once; a plain reload starts from the defaults.
@@ -644,7 +725,11 @@ function DevicePicker({ onSelect }) {
   const [agnosVersion, setAgnosVersion] = useState(typeof saved.agnosVersion === 'string' ? saved.agnosVersion : null) // null = latest
   const [showAll, setShowAll] = useState(saved.showAll === true) // also list nightly builds that no tracked fork uses
   const [trueBlack, setTrueBlack] = useState(saved.trueBlack === true) // comma four only: flash a true black bootloader
-  const [trueBlackVariant, setTrueBlackVariant] = useState(TRUE_BLACK_VARIANTS.some((v) => v.id === saved.trueBlackVariant) ? saved.trueBlackVariant : 'comma') // which one (config.trueBlackXbl variants)
+  const [trueBlackChoice, setTrueBlackChoice] = useState(TRUE_BLACK_VARIANTS.some((v) => v.id === saved.trueBlackChoice) ? saved.trueBlackChoice : 'custom') // which option (TRUE_BLACK_VARIANTS)
+  const [trueBlackOvss, setTrueBlackOvss] = useState(OVSS_PULSES.includes(saved.trueBlackOvss) ? saved.trueBlackOvss : DEFAULT_OVSS) // custom voltage: FE05:05 pulse count
+  const [trueBlackFullRange, setTrueBlackFullRange] = useState(saved.trueBlackFullRange === true) // custom voltage: offer the panel's whole range
+  const ovss = trueBlackFullRange || STANDARD_OVSS.includes(trueBlackOvss) ? trueBlackOvss : DEFAULT_OVSS // outside the standard range only with the toggle on
+  const trueBlackVariant = trueBlackVariantFor(trueBlackChoice, ovss)
   const [patchKernel, setPatchKernel] = useState(saved.patchKernel === true) // bootloader only: also patch the installed kernel's panel init
   const [bootloaderOnly, setBootloaderOnly] = useState(saved.bootloaderOnly === true) // comma four only: rewrite just the bootloader, keep data
   const [forkInput, setForkInput] = useState(typeof saved.forkInput === 'string' ? saved.forkInput : '') // optional fork branch whose AGNOS to flash instead
@@ -693,7 +778,7 @@ function DevicePicker({ onSelect }) {
     const what = `${fork.repo}@${fork.branch} runs AGNOS ${fork.version}`
     if (!forkFits) return { text: `${what}, but its bootloaders aren't ones comma shipped for this device.`, error: true }
     if (isFour && trueBlack && !forkXbl) return { text: `${what}, which has no true black bootloader. Turn true black off to flash it.`, error: true }
-    if (isFour && trueBlack && !forkHasTrueBlack) return { text: `${what}, which has no bootloader with this true black option. Pick the other option, or turn true black off.`, error: true }
+    if (isFour && trueBlack && !forkHasTrueBlack) return { text: `${what}, which has no bootloader with this true black option. Pick another option, or turn true black off.`, error: true }
     return { text: `${what}. Flashes that version (commit ${fork.commit.slice(0, 7)}).`, ok: true }
   })()
 
@@ -814,20 +899,23 @@ function DevicePicker({ onSelect }) {
         <fieldset className="flex flex-col gap-2 w-full sm:w-[38rem] max-w-full pl-7 text-left">
           <legend className="sr-only">True black version</legend>
           {TRUE_BLACK_VARIANTS.map(({ id, title, description }) => (
-            <label key={id} className="flex items-start gap-3 cursor-pointer">
-              <input
-                type="radio"
-                name="true-black-variant"
-                value={id}
-                checked={trueBlackVariant === id}
-                onChange={() => setTrueBlackVariant(id)}
-                className="mt-1.5 h-4 w-4 accent-[#51ff00]"
-              />
-              <span>
-                <span>{title}</span>
-                <span className="block text-sm text-gray-600">{description}</span>
-              </span>
-            </label>
+            <div key={id} className="flex flex-col gap-2">
+              <label className="flex items-start gap-3 cursor-pointer">
+                <input
+                  type="radio"
+                  name="true-black-variant"
+                  value={id}
+                  checked={trueBlackChoice === id}
+                  onChange={() => setTrueBlackChoice(id)}
+                  className="mt-1.5 h-4 w-4 accent-[#51ff00]"
+                />
+                <span>
+                  <span>{title}{id === 'custom' && <span className={`font-mono ${isRecommended(ovss) ? 'text-gray-500' : 'text-yellow-700 dark:text-yellow-400'}`}> · {ovssVolts(ovss).toFixed(1)} V</span>}</span>
+                  <span className="block text-sm text-gray-600">{description}</span>
+                </span>
+              </label>
+              {id === 'custom' && trueBlackChoice === 'custom' && <VoltagePicker value={ovss} onChange={setTrueBlackOvss} fullRange={trueBlackFullRange} onFullRange={setTrueBlackFullRange} />}
+            </div>
           ))}
         </fieldset>
       )}
@@ -864,7 +952,7 @@ function DevicePicker({ onSelect }) {
             <span className="text-lg">Keep it after the screen turns off <span className="text-sm text-gray-500">(experimental)</span></span>
             <span className="block text-sm text-gray-600">
               Also adds the panel register write to the installed kernel, which otherwise resets it the first time the
-              screen turns off and on (the -3.5 V setting doesn't need this). A kernel that already has a fix built in is left as it is. Lasts until a software
+              screen turns off and on (the bxb fix's voltage doesn't need this). A kernel that already has a fix built in is left as it is. Lasts until a software
               update replaces the kernel. Flashing the bootloader only again without this option removes it.
             </span>
           </span>
@@ -872,7 +960,7 @@ function DevicePicker({ onSelect }) {
       )}
 
       <button
-        onClick={() => canContinue && (savePickerChoices({ selected, agnosVersion, showAll, trueBlack, trueBlackVariant, patchKernel, bootloaderOnly, forkInput }), true) && onSelect(selected, isFour && bootloaderOnly ? null : agnosVersion, isFour && trueBlack ? trueBlackVariant : null, isFour && bootloaderOnly, useFork ? fork : null, isFour && bootloaderOnly && trueBlack && patchKernel)}
+        onClick={() => canContinue && (savePickerChoices({ selected, agnosVersion, showAll, trueBlack, trueBlackChoice, trueBlackOvss, trueBlackFullRange, patchKernel, bootloaderOnly, forkInput }), true) && onSelect(selected, isFour && bootloaderOnly ? null : agnosVersion, isFour && trueBlack ? trueBlackVariant : null, isFour && bootloaderOnly, useFork ? fork : null, isFour && bootloaderOnly && trueBlack && patchKernel)}
         disabled={!canContinue}
         className={`px-8 py-3 text-xl font-semibold rounded-full transition-colors ${
           canContinue

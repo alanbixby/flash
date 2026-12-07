@@ -13,11 +13,18 @@ This tool allows you to flash AGNOS onto your comma device. Uses [qdl.js](https:
 
 ## True black (comma four, experimental)
 
-The "True black display" option flashes a patched bootloader (`xbl`) that removes the red glow in black areas from the boot logo on. It sets the panel bit `FE05:2A = 01` in the boot-logo panel init and sets IBB `DC41 = 0x95` (-3.5 V). It writes the voltage only on a comma four, only while both panel rails are off with no short, and stops on any read or write error. "Only update the bootloader" swaps just `xbl` on both slots and keeps everything else; with true black off it puts stock back.
+The "True black display" option flashes a patched bootloader (`xbl`) that removes the red glow in black areas from the boot logo on. All three options set the panel's negative supply (ELVSS), which otherwise lights black pixels:
 
-* Every comma four AGNOS build so far ships one of two stock `xbl` images. Both patched builds are in `public/true-black/`, listed in `trueBlackXbl` in `src/config.js`, and built by `python3 -I scripts/patch-true-black-xbl.py STOCK_XBL OUT_XBL`. The script reproduces them byte for byte from comma's stock images.
-* A stock kernel resets the panel bit the first time the screen turns off and on, so after that the glow comes back until the next reboot (the voltage stays). A kernel with the true black change keeps both.
-* Clearing the voltage from userspace lasts only until the next boot. To remove it for good, flash stock.
+* **Custom voltage** (default, -3.5 V): the documented panel register comma's own fix uses, `FE05:05` (OVSSDEF, Raydium RM67162 user guide p. 198), set to another SWIRE pulse count, `03` to `23`. The IBB sets -5.4 V plus 0.1 V per pulse after the first, so the slider offers -4.0 V (comma's voltage) to -3.5 V, the tested range. A toggle opens the panel's whole ELVSS range, -5.2 V to -2.0 V (DWO DO0200FAT06 spec, 6.1), with the untested part in yellow. Panel setting only.
+* **AGNOS 20.7 fix**: comma's own `FE05:05 = 00` (agnos-kernel-sdm845 #160). No pulses, so the IBB stays at its -4.0 V default.
+* **bxb fix**: the undocumented panel bit `FE05:2A = 01` plus IBB `DC41 = 0x95` (-3.5 V), written only on a comma four, only while both panel rails are off with no short, and stopping on any read or write error. Looks the same as the custom voltage at -3.5 V. Not built for AGNOS 20.7 and later.
+
+"Only update the bootloader" swaps just `xbl` on both slots and keeps everything else; with true black off it puts stock back.
+
+* Every comma four AGNOS build so far ships one of three stock `xbl` images. The patched builds are in `public/true-black/`, listed in `trueBlackXbl` in `src/config.js`, and built by `python3 -I scripts/patch-true-black-xbl.py [--comma | --ovss HEX] STOCK_XBL OUT_XBL`. The script reproduces them byte for byte from comma's stock images. AGNOS 20.7's image already has comma's write, so `--ovss` changes its value in place.
+* The 99 custom voltage builds aren't stored one by one. Each stock image has one template (`--ovss 14 --template META.json`, itself the -3.5 V build) whose value digits sit alone in an uncompressed deflate block. The flasher writes the chosen digits, the gzip CRC-32 and the segment's SHA-256 in the MBN hash table, then checks the result against that value's SHA-256 in `src/true-black-templates.json`. The script checks every derived image unpacks to the template's volume with only the digits changed, and so do the tests.
+* When a stock kernel re-initializes the panel, it can reset the panel register (to the factory value on AGNOS 20.6 and earlier, to comma's `00` on 20.7 and later), and the glow comes back until the next reboot. The bxb fix's voltage stays. "Keep it after the screen turns off" also patches the installed kernel's panel init: it adds the write, or on 20.7 and later changes the value of comma's own write, and flashing the bootloader only again without it undoes that exactly.
+* Clearing the bxb voltage from userspace lasts only until the next boot. To remove it for good, flash stock.
 * The bootloader doesn't do what the kernel does on a short (keep the panel off); like stock, it goes on to power the panel.
 
 ## Development
