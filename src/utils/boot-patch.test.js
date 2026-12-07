@@ -26,6 +26,65 @@ describe('patchBootImage', () => {
     expect(undone.image).toEqual(stock)
   })
 
+  test('adds a custom voltage like comma\'s fix, and switches between voltages', async () => {
+    const stock = await stockImage()
+    const o14 = await patchBootImage(stock, 'o14')
+    expect(o14.state).toBe('added o14')
+    expect(onCommands(o14.image)).toEqual([cmd(0x05, 0x14), cmd(0x05, 0x14)])
+    expect(bootPatchMark(o14.image)).toBe('o14')
+    const o12 = await patchBootImage(o14.image, 'o12')
+    expect(o12.state).toBe('removed o14, added o12')
+    expect(o12.image).toEqual((await patchBootImage(stock, 'o12')).image)
+    expect((await patchBootImage(o12.image, null)).image).toEqual(stock)
+  })
+
+  test("changes the value of comma's own write on AGNOS 20.7 kernels, and puts it back exactly", async () => {
+    const native = [...cmd(0xfe, 0x05), ...cmd(0x05, 0x00), ...STOCK.slice(9)]
+    const image = await bootImage([fdt('comma tizi'), fdt('comma mici', native), fdt('ultimate provisioning', native)])
+    const o14 = await patchBootImage(image, 'o14')
+    expect(o14).toMatchObject({ changed: 2, state: 'added o14 in place of comma' })
+    expect(o14.image.length).toBe(image.length)
+    expect(onCommands(o14.image)).toEqual([cmd(0x05, 0x14), cmd(0x05, 0x14)])
+    expect(await signatureValid(o14.image)).toBe(true)
+    expect(bootPatchMark(o14.image)).toBe('o14')
+    expect(new TextDecoder().decode(o14.image.subarray(596, 605))).toBe('tb:o14<00')
+    expect((await patchBootImage(o14.image, 'o14')).state).toBe('already has o14')
+    const o16 = await patchBootImage(o14.image, 'o16')
+    expect(o16.state).toBe('removed o14, added o16 in place of comma')
+    expect(onCommands(o16.image)).toEqual([cmd(0x05, 0x16), cmd(0x05, 0x16)])
+    const undone = await patchBootImage(o16.image, null)
+    expect(undone.state).toBe('removed o16')
+    expect(undone.image).toEqual(image)
+    // comma's fix or bxb's on such a kernel: back to the kernel's own comma write
+    expect((await patchBootImage(o14.image, 'comma')).image).toEqual(image)
+    const bxb = await patchBootImage(o14.image, 'bxb')
+    expect(bxb.state).toBe('removed o14, kernel already has comma')
+    expect(bxb.image).toEqual(image)
+  })
+
+  test('leaves a kernel that already has the chosen custom voltage, and refuses an unknown value', async () => {
+    const own = await bootImage([fdt('comma mici', [...cmd(0xfe, 0x05), ...cmd(0x05, 0x14), ...STOCK.slice(9)])])
+    expect(await patchBootImage(own, 'o14')).toMatchObject({ changed: 0, state: 'kernel already has o14' })
+    expect(await patchBootImage(own, 'o12')).toMatchObject({ changed: 0, state: 'kernel already has o14' })
+    const odd = await bootImage([fdt('comma mici', [...cmd(0xfe, 0x05), ...cmd(0x05, 0x01), ...STOCK.slice(9)])]) // 1 pulse, -5.4 V: outside the panel's range
+    await expect(patchBootImage(odd, 'o14')).rejects.toThrow(/already sets FE05:05 differently/)
+    // comma's write further down the page: not where an in-place change could be undone exactly
+    const later = await bootImage([fdt('comma mici', [...cmd(0xfe, 0x05), ...cmd(0x91, 0x00), ...cmd(0x05, 0x00), ...STOCK.slice(18)])])
+    await expect(patchBootImage(later, 'o14')).rejects.toThrow(/not right after FE 05/)
+    expect(await patchBootImage(later, 'comma')).toMatchObject({ changed: 0, state: 'kernel already has comma' })
+  })
+
+  test('refuses a forged in-place mark', async () => {
+    const forged = await stockImage()
+    forged.set(new TextEncoder().encode('tb:comma<00'), 596)
+    await sign(forged)
+    expect(() => bootPatchMark(forged)).toThrow(/unknown patch/)
+    const bxb = await stockImage()
+    bxb.set(new TextEncoder().encode('tb:bxb<00'), 596)
+    await sign(bxb)
+    expect(() => bootPatchMark(bxb)).toThrow(/unknown patch/)
+  })
+
   test('switches between variants', async () => {
     const comma = (await patchBootImage(await stockImage(), 'comma')).image
     const bxb = await patchBootImage(comma, 'bxb')

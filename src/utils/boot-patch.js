@@ -7,6 +7,7 @@
 // over everything before it with comma's published key (boot-signing-key.js), then zeros.
 
 import { PRIVATE_KEY_PKCS8, PUBLIC_KEY_SPKI } from './boot-signing-key'
+import { OVSS_PULSES, ovssVariant } from './true-black'
 
 const MAGIC = 'ANDROID!'
 const FDT_MAGIC = 0xd00dfeed
@@ -24,12 +25,19 @@ const SIGNATURE_BLOCK = 2048
 const SIGNATURE = 256
 const ID_SHA1 = 576 // header v0: 32-byte id, SHA-1 in the first 20 bytes, rest zero (mkbootimg)
 const MARK = 596 // 12 zero bytes after the SHA-1: records what we added, so it can be removed exactly
+// Mark suffix for a custom voltage that replaced the value of the kernel's own `05 00` (comma's fix, AGNOS 20.7 and
+// later) instead of adding a write: removing it puts `05 00` back
+const IN_PLACE = '<00'
+const COMMA_WRITE = [0x05, 0x00]
 
 /** Panel register write each variant adds right after `FE 05` (config.trueBlackXbl variants) */
 export const PANEL_WRITES = {
-  comma: [0x05, 0x00], // FE05:05 (OVSSDEF) = 00, as in agnos-kernel-sdm845 #160
+  comma: COMMA_WRITE, // FE05:05 (OVSSDEF) = 00, as in agnos-kernel-sdm845 #160
   bxb: [0x2a, 0x01], // FE05:2A = 01
+  // FE05:05 = 10 to 16, the custom voltage (OVSS_PULSES)
+  ...Object.fromEntries(OVSS_PULSES.map((pulses) => [ovssVariant(pulses), [0x05, pulses]])),
 }
+const REGISTERS = [...new Set(Object.values(PANEL_WRITES).map(([reg]) => reg))]
 
 const pad = (n, to) => Math.ceil(n / to) * to
 
@@ -56,11 +64,20 @@ export function bootImageLength(header) {
  * @param {Uint8Array} header at least the first 4096 bytes of the partition
  */
 export function bootPatchMark(header) {
+  return readMark(header)?.variant ?? null
+}
+
+/** The recorded patch: its variant, and whether it changed the kernel's own `05 00` in place rather than adding a write */
+function readMark(header) {
   if (ascii(header.subarray(0, 8)) !== MAGIC) return null
   const mark = ascii(header.subarray(MARK, MARK + 12)).replace(/\0+$/, '')
   if (!mark.startsWith('tb:')) return null
-  if (!Object.hasOwn(PANEL_WRITES, mark.slice(3))) fail(`unknown patch ${mark} in the header id`)
-  return mark.slice(3)
+  const inPlace = mark.endsWith(IN_PLACE)
+  const variant = mark.slice(3, inPlace ? -IN_PLACE.length : undefined)
+  if (!Object.hasOwn(PANEL_WRITES, variant) || (inPlace && (PANEL_WRITES[variant][0] !== COMMA_WRITE[0] || variant === 'comma'))) {
+    fail(`unknown patch ${mark} in the header id`)
+  }
+  return { variant, inPlace }
 }
 
 function fail(message) {
@@ -253,7 +270,8 @@ export async function patchBootImage(image, variant) {
     fail("not signed with comma's boot image key")
   }
 
-  const added = bootPatchMark(image)
+  const mark = readMark(image)
+  const added = mark?.variant ?? null
   if (!added && image.subarray(MARK, MARK + 12).some(Boolean)) fail('unexpected data in the header id')
   if (!added && !variant) return { image, changed: 0, state: 'not patched' }
   if (added && added === variant) {
@@ -269,6 +287,7 @@ export async function patchBootImage(image, variant) {
   let changed = 0
   let panels = 0
   let inserted = 0
+  let replaced = 0 // custom voltages written over the kernel's own `05 00`
   let native = 0
   let nativeFix = null // the fix the kernel itself already has
   const edited = dtbs.map((dtb) => {
@@ -277,22 +296,26 @@ export async function patchBootImage(image, variant) {
       const page = page05(list)
       if (remove) {
         if (!equal([...(list[page + 1] ?? [])], [...HEADER, ...remove])) fail('the command an earlier patch added is missing')
-        list = list.toSpliced(page + 1, 1)
+        list = mark.inPlace ? list.toSpliced(page + 1, 1, new Uint8Array([...HEADER, ...COMMA_WRITE])) : list.toSpliced(page + 1, 1)
       }
       if (insert) {
         // What the kernel itself writes on page 05 (up to the next page select). One fix at a time: leave a kernel
-        // that already has either fix as it is (comma 20.7+ has comma's, kernels with the 2A change have bxb's), and
-        // refuse one that sets those registers any other way.
+        // that already has a fix as it is (comma 20.7+ has comma's, kernels with the 2A change have bxb's), except
+        // that a custom voltage changes the value of comma's own `05 00`, and refuse one that sets those registers any
+        // other way.
         const nextPage = list.findIndex((c, i) => i > page && isPageSelect(c))
         const section = list.slice(page + 1, nextPage < 0 ? list.length : nextPage)
         const writes = (reg) => section.filter((c) => isWrite(c) && payload(c)[0] === reg)
-        const found = Object.entries(PANEL_WRITES).filter(([, [reg]]) => writes(reg).length)
+        const found = REGISTERS.filter((reg) => writes(reg).length)
         if (found.length > 1) fail('the kernel already has both fixes')
         if (found.length) {
-          const [fix, write] = found[0]
-          const existing = writes(write[0])
-          if (existing.length > 1 || !equal([...payload(existing[0])], write)) {
-            fail(`the kernel already sets FE05:${write[0].toString(16).padStart(2, '0')} differently`)
+          const existing = writes(found[0])
+          const fix = existing.length === 1 ? Object.keys(PANEL_WRITES).find((key) => equal([...payload(existing[0])], PANEL_WRITES[key])) : null
+          if (!fix) fail(`the kernel already sets FE05:${found[0].toString(16).padStart(2, '0')} differently`)
+          if (fix === 'comma' && insert[0] === COMMA_WRITE[0] && variant !== 'comma') {
+            if (!equal([...(list[page + 1] ?? [])], [...HEADER, ...COMMA_WRITE])) fail("the kernel's own FE05:05 write is not right after FE 05")
+            replaced++
+            return list.toSpliced(page + 1, 1, new Uint8Array([...HEADER, ...insert]))
           }
           if (nativeFix && nativeFix !== fix) fail('the panel on-commands disagree')
           nativeFix = fix
@@ -313,7 +336,7 @@ export async function patchBootImage(image, variant) {
   if (mici.length !== 1 || !mici[0].props.some((prop) => prop.name === ON_COMMAND && prop.path.split('/').includes(PANEL_NODE))) {
     fail('expected one comma mici device tree with the bantian panel')
   }
-  if (native && inserted) fail('the panel on-commands disagree')
+  if ((native && inserted) || (native && replaced) || (inserted && replaced)) fail('the panel on-commands disagree')
   if (native && !added) return { image, changed: 0, state: `kernel already has ${nativeFix}` }
 
   const dtbStart = dtbs[0].at
@@ -325,8 +348,8 @@ export async function patchBootImage(image, variant) {
   new DataView(out.buffer).setUint32(8, newKernelSize, true)
   out.set(await sha1Id(out, pageSize), ID_SHA1)
   out.fill(0, MARK, MARK + 12)
-  if (inserted) out.set(new TextEncoder().encode(`tb:${variant}`), MARK)
+  if (inserted || replaced) out.set(new TextEncoder().encode(`tb:${variant}${replaced ? IN_PLACE : ''}`), MARK)
   const privateKey = await crypto.subtle.importKey('pkcs8', b64(PRIVATE_KEY_PKCS8), RSA, false, ['sign'])
   out.set(new Uint8Array(await crypto.subtle.sign(RSA, privateKey, out.subarray(0, signed))), signed)
-  return { image: out, changed, state: [added && `removed ${added}`, inserted && `added ${variant}`, native && `kernel already has ${nativeFix}`].filter(Boolean).join(', ') }
+  return { image: out, changed, state: [added && `removed ${added}`, inserted && `added ${variant}`, replaced && `added ${variant} in place of comma`, native && `kernel already has ${nativeFix}`].filter(Boolean).join(', ') }
 }
