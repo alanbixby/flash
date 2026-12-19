@@ -14,7 +14,6 @@ const catalog = vi.hoisted(() => ({
     { fork: 'sunnypilot', name: 'release', repo: 'sunnypilot/sunnypilot', branch: 'release-mici', devices: ['mici'], version: '18.4' },
     { fork: 'sunnypilot', name: 'staging', repo: 'sunnypilot/sunnypilot', branch: 'staging', devices: ['tizi', 'mici'], version: '20.6' },
     { fork: 'sunnypilot', name: 'dev', repo: 'sunnypilot/sunnypilot', branch: 'dev', devices: ['tizi', 'mici'], version: '20.6' },
-    { fork: 'sunnypilot', name: 'release-tici', repo: 'sunnypilot/sunnypilot', branch: 'release-tici', devices: ['tici'], version: null },
     { fork: 'sunnypilot', name: 'staging-tici', repo: 'sunnypilot/sunnypilot', branch: 'staging-tici', devices: ['tici'], version: '12.8' },
   ],
 }))
@@ -46,6 +45,14 @@ describe('getManifestUrl', () => {
     expect(getManifestUrl(COMMA_FOUR, '18.4')).toBe(catalog.nightly[1].manifest)
   })
 
+  test('pins AGNOS 20.8 to openpilot v1.0 for the 3X and four only', () => {
+    const manifest = 'https://raw.githubusercontent.com/commaai/openpilot/v1.0/openpilot/common/hardware/comma/all-partitions.json'
+    expect(getManifestUrl(COMMA_3X, '20.8')).toBe(manifest)
+    expect(getManifestUrl(COMMA_FOUR, '20.8')).toBe(manifest)
+    expect(getManifestUrl(COMMA_THREE, '20.8')).toBeNull()
+    expect(getManifestUrl(COMMA_FOUR, '20.8-sunnypilot.1')).toBeNull()
+  })
+
   test('rejects versions the device does not support', () => {
     expect(getManifestUrl(COMMA_THREE, '14.3'), 'comma three is not supported after openpilot v0.10.0').toBeNull()
     expect(getManifestUrl(COMMA_FOUR, '14.3'), 'comma four is supported from openpilot v0.10.2').toBeNull()
@@ -61,7 +68,7 @@ describe('getManifestUrl', () => {
 
 describe('getAgnosVersions', () => {
   test('only lists versions that support the device, newest first', () => {
-    expect(versions(DeviceType.COMMA_4, true)).toEqual(['20.6', '19.9', '18.4', '18.3', '17.2', '16', '15.1'])
+    expect(versions(DeviceType.COMMA_4, true)).toEqual(['20.8', '20.6', '19.9', '18.4', '18.3', '17.2', '16', '15.1'])
     expect(versions(DeviceType.COMMA_3)).not.toContain('15.1') // openpilot v0.10.2 only shipped for comma four
   })
 
@@ -74,6 +81,7 @@ describe('getAgnosVersions', () => {
   })
 
   test('labels releases, nightly builds and the tracked branches using them', () => {
+    expect(byVersion(DeviceType.COMMA_4)['20.8'].label).toBe('20.8 (openpilot v1.0)')
     expect(byVersion(DeviceType.COMMA_4)['20.6'].label).toBe('20.6 (nightly, Nov 2026) · sunnypilot staging, dev')
     expect(byVersion(DeviceType.COMMA_4)['18.4'].label).toBe('18.4 (nightly, Jun 2026) · sunnypilot release')
     expect(byVersion(DeviceType.COMMA_3)['12.8'].label).toBe('12.8 (openpilot v0.10.0) · sunnypilot staging-tici')

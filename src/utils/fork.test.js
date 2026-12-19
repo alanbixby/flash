@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test, vi } from 'vitest'
 
 import catalog from '../agnos-catalog.json'
-import { fileUrl, isKnownBootChain, parseAgnosVersion, parseForkSource, resolveFork } from './fork'
+import { fileUrl, isKnownBootChain, parseForkSource, resolveFork } from './fork'
 
 describe('parseForkSource', () => {
   test.each([
@@ -30,14 +30,6 @@ describe('parseForkSource', () => {
   ])('refuses %s', (input, message) => {
     expect(() => parseForkSource(input)).toThrow(message)
   })
-})
-
-test('reads the pinned AGNOS version from launch_env.sh', () => {
-  expect(parseAgnosVersion('if [ -z "$AGNOS_VERSION" ]; then\n  export AGNOS_VERSION="20.6.1"\nfi')).toBe('20.6.1')
-  expect(parseAgnosVersion("export AGNOS_VERSION='19.9'")).toBe('19.9')
-  expect(parseAgnosVersion('export AGNOS_VERSION=18.4')).toBe('18.4')
-  expect(parseAgnosVersion('export AGNOS_VERSION="$(< /VERSION)"')).toBeNull()
-  expect(parseAgnosVersion(null)).toBeNull()
 })
 
 test('builds file URLs pinned to a commit', () => {
@@ -77,6 +69,49 @@ describe('resolveFork', () => {
     const fork = await resolveFork({ host: 'gitlab', repo: 'StarPilotHQ/starpilot', branch: 'stable' })
     expect(fork).toMatchObject({ commit: COMMIT, version: '20.6.1', manifestUrl: `${P}/files/${DIR}%2Fall-partitions.json/raw?ref=${COMMIT}` })
     expect(fork.images.map((i) => i.url)).toEqual(['https://x/gpt.img.xz', 'https://y/boot-fork.img.xz', 'https://x/userdata.img.xz'])
+  })
+
+  describe('sunnypilot builds without userdata', () => {
+    const gpts = Array.from({ length: 6 }, (_, lun) => ({
+      name: 'gpt_main_' + lun, hash_raw: String(lun).repeat(64), gpt: { lun, start_sector: 0, num_sectors: 6 },
+    }))
+    const system = { name: 'system', url: 'https://y/system.img.xz' }
+    const images = [...gpts, partitions[1], system]
+    const userdata = [{ name: 'userdata_89' }, partitions[2]]
+    const stock = 'https://raw.githubusercontent.com/commaai/openpilot/v1.0/openpilot/common/hardware/comma/all-partitions.json'
+
+    function resolve(branch, forkImages = images, version = '20.8-sunnypilot.1') {
+      const repo = 'sunnypilot/sunnypilot'
+      const base = 'https://raw.githubusercontent.com/' + repo + '/' + COMMIT
+      serve({
+        ['https://api.github.com/repos/' + repo + '/commits/' + branch]: { sha: COMMIT },
+        [base + '/launch_env.sh']: 'export AGNOS_VERSION="' + version + '"',
+        [base + '/openpilot/common/hardware/comma/agnos.json']: agnos,
+        [base + '/openpilot/common/hardware/comma/all-partitions.json']: forkImages,
+        [stock]: [...images, ...userdata],
+      })
+      return resolveFork(parseForkSource(repo + '@' + branch))
+    }
+
+    test.each(['staging', 'dev'])('keeps the pinned %s build and adds only the matching release userdata', async (branch) => {
+      const fork = await resolve(branch)
+      expect(fork).toMatchObject({ version: '20.8-sunnypilot.1', commit: COMMIT, branch })
+      expect(fork.images).toEqual([...gpts, agnos[0], system, ...userdata])
+    })
+
+    test('refuses a changed or incomplete layout and an unknown base release', async () => {
+      await expect(resolve('dev', [{ ...gpts[0], hash_raw: 'f'.repeat(64) }, ...images.slice(1)])).rejects.toThrow(/partition/)
+      await expect(resolve('dev', [{ ...gpts[0], gpt: gpts[1].gpt }, ...images.slice(1)])).rejects.toThrow(/partition/)
+      await expect(resolve('dev', images.slice(1))).rejects.toThrow(/partition/)
+      await expect(resolve('dev', images.slice(0, -1))).rejects.toThrow(/partition/)
+      await expect(resolve('dev', images, '999-sunnypilot.1')).rejects.toThrow(/userdata/)
+    })
+
+    test('leaves a fork that supplies its own userdata alone', async () => {
+      const fork = await resolve('dev', [...images, partitions[2]])
+      expect(fork.images).toEqual([...gpts, agnos[0], system, partitions[2]])
+      expect(fetch).not.toHaveBeenCalledWith(stock, expect.anything())
+    })
   })
 
   test('refuses a missing branch, an unpinned version, or no full manifest', async () => {

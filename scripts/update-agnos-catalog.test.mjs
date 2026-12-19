@@ -1,15 +1,14 @@
 import { describe, expect, test } from 'vitest'
 
-import { bootChains, parseAgnosVersion, sameImages, supportedDevices, versionTimeline } from './update-agnos-catalog.mjs'
-
-test('reads AGNOS_VERSION from launch_env.sh', () => {
-  expect(parseAgnosVersion('if [ -z "$AGNOS_VERSION" ]; then\n  export AGNOS_VERSION="18.4"\nfi')).toBe('18.4')
-  expect(parseAgnosVersion('export AGNOS_VERSION="$(tr -d \'\\n\\r\' < /VERSION)"'), 'whatever is installed').toBeNull()
-  expect(parseAgnosVersion(null)).toBeNull()
-})
+import { bootChains, sameImages, supportedDevices, versionTimeline } from './update-agnos-catalog.mjs'
 
 describe('versionTimeline', () => {
   const commit = (version, sha) => ({ version, sha, date: '2026-01-01' })
+
+  test('keeps suffixed builds out of the comma catalog', () => {
+    const timeline = versionTimeline([commit('20.8', 'a'), commit('20.8-sunnypilot.1', 'b')])
+    expect(timeline).toEqual([commit('20.8', 'a')])
+  })
 
   test('keeps the first commit that adopted each version', () => {
     const timeline = versionTimeline([commit('19.8', 'a'), commit('19.9', 'b'), commit('19.9', 'c'), commit('20.1', 'd')])

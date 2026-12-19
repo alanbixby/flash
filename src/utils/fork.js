@@ -1,4 +1,6 @@
 import catalog from '../agnos-catalog.json'
+import config from '../config'
+import { parseAgnosVersion } from './version'
 
 // Where openpilot and its forks keep the AGNOS manifests (same list as scripts/update-agnos-catalog.mjs)
 const MANIFEST_DIRS = ['openpilot/common/hardware/comma', 'openpilot/common/hardware/tici', 'system/hardware/tici']
@@ -131,10 +133,28 @@ export function fileUrl(host, repo, commit, path) {
     : `https://raw.githubusercontent.com/${repo}/${commit}/${path}`
 }
 
-/** @param {string|null} launchEnv contents of launch_env.sh */
-export function parseAgnosVersion(launchEnv) {
-  const version = launchEnv?.match(/^\s*export AGNOS_VERSION=["']?([^"'\s]+)["']?\s*$/m)?.[1]
-  return /^\d+(\.\d+)*$/.test(version ?? '') ? version : null
+// sunnypilot omits the blank userdata images. Only borrow those from the pinned base
+// release if the fork supplies every other partition and uses the same six GPTs.
+async function withSunnypilotUserdata(images, version) {
+  const base = version.split('-')[0]
+  const release = config.agnosVersions.find((entry) => entry.version === base)
+  if (!release) throw new Error(`No pinned AGNOS ${base} release for sunnypilot's missing userdata images`)
+
+  const stock = await request(release.manifest)
+  const userdata = stock.filter((image) => image.name.startsWith('userdata_') && !image.gpt)
+  const layout = stock.filter((image) => !image.name.startsWith('userdata_'))
+  const luns = layout.filter((image) => image.gpt).map((image) => image.gpt.lun).sort()
+  const matches = layout.every((expected) => {
+    const image = images.find((item) => item.name === expected.name)
+    if (!image) return false
+    if (!expected.gpt) return !image.gpt
+    return image.hash_raw === expected.hash_raw && image.gpt?.lun === expected.gpt.lun &&
+      image.gpt.start_sector === expected.gpt.start_sector && image.gpt.num_sectors === expected.gpt.num_sectors
+  })
+  if (!matches || images.length !== layout.length || luns.join() !== '0,1,2,3,4,5' || !userdata.length) {
+    throw new Error(`sunnypilot's partition layout doesn't match AGNOS ${base} for userdata`)
+  }
+  return [...images, ...userdata]
 }
 
 /**
@@ -159,7 +179,12 @@ export async function resolveFork(input) {
     if (!Array.isArray(agnos) || !Array.isArray(partitions)) {
       throw new Error(`${repo}@${source.branch} has no full partition manifest (${dir}/all-partitions.json)`)
     }
-    const images = partitions.map((image) => agnos.find((a) => a?.name === image?.name) ?? image)
+    let images = partitions.map((image) => agnos.find((a) => a?.name === image?.name) ?? image)
+    // GitHub redirects the short form sunnypilot/<branch> through sunnypilot/openpilot.
+    const sunnypilot = host === 'github' && /^sunnypilot\/(sunnypilot|openpilot)$/i.test(repo)
+    if (sunnypilot && /-sunnypilot\.\d+$/.test(version) && !images.some((image) => image.name.startsWith('userdata'))) {
+      images = await withSunnypilotUserdata(images, version)
+    }
     return { ...source, commit, version, manifestUrl: fileUrl(host, repo, commit, `${dir}/all-partitions.json`), images }
   }
   throw new Error(`${repo}@${source.branch} has no AGNOS manifest`)

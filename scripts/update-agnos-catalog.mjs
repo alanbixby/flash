@@ -10,7 +10,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 import config from '../src/config.js'
-import { compareVersions } from '../src/utils/version.js'
+import { compareVersions, parseAgnosVersion } from '../src/utils/version.js'
 
 const RAW = 'https://raw.githubusercontent.com'
 // Where openpilot has kept the manifests over time
@@ -48,12 +48,6 @@ async function get(url, { json = false, optional = false } = {}) {
   }
 }
 
-/** @param {string|null} launchEnv contents of launch_env.sh */
-export function parseAgnosVersion(launchEnv) {
-  const version = launchEnv?.match(/AGNOS_VERSION="([^"]+)"/)?.[1]
-  return /^\d+(\.\d+)*$/.test(version ?? '') ? version : null
-}
-
 /**
  * The AGNOS versions master adopted, each with the first commit that adopted it, leaving out
  * versions that were reverted (followed by an older version).
@@ -61,7 +55,10 @@ export function parseAgnosVersion(launchEnv) {
  * @param {{ version: string, sha: string, date: string }[]} commits oldest first
  */
 export function versionTimeline(commits) {
-  const changes = commits.filter((commit, i) => commit.version !== commits[i - 1]?.version)
+  // Only comma's numeric versions belong in the sorted release/nightly picker.
+  const changes = commits
+    .filter((commit) => !commit.version.includes('-'))
+    .filter((commit, i, numeric) => commit.version !== numeric[i - 1]?.version)
   const seen = new Set()
   return changes
     .filter((change, i) => !changes[i + 1] || compareVersions(changes[i + 1].version, change.version) > 0)

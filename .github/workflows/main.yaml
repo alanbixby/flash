@@ -13,9 +13,14 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 1
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Load the catalog updater in plain Node
+        run: node --input-type=module -e "import './scripts/update-agnos-catalog.mjs'"
       - uses: oven-sh/setup-bun@v1
 
       - run: bun install
