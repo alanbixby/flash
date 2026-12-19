@@ -18,14 +18,15 @@ import systemUpdate from '../assets/system_update_c3.svg'
 import qdlPortsThree from '../assets/qdl-ports-three.svg'
 import qdlPortsFour from '../assets/qdl-ports-four.svg'
 import zadigCreateNewDevice from '../assets/zadig_create_new_device.png'
-import zadigForm from '../assets/zadig_form.png'
+import zadigFormThree from '../assets/zadig_form.png'
+import zadigFormFour from '../assets/zadig_form_four.png'
 import comma3XProduct from '../assets/comma3X.webp'
 import comma4Product from '../assets/four_screen_on.webp'
 
 // All images that need to be preloaded
 const preloadImages = [
   comma, bolt, cable, deviceExclamation, deviceQuestion, done, exclamation,
-  systemUpdate, qdlPortsThree, qdlPortsFour, zadigCreateNewDevice, zadigForm,
+  systemUpdate, qdlPortsThree, qdlPortsFour, zadigCreateNewDevice, zadigFormThree, zadigFormFour,
   comma3XProduct, comma4Product
 ]
 
@@ -407,7 +408,8 @@ function LandingPage({ onStart }) {
 const PRODUCT_ID = '9008'
 
 function WindowsZadig({ deviceType, onNext }) {
-  const vendorId = deviceType === DeviceType.COMMA_4 ? '3801' : '05C6'
+  const isCommaFour = deviceType === DeviceType.COMMA_4
+  const vendorId = isCommaFour ? '3801' : '05C6'
   return (
     <div className="wizard-screen flex flex-col items-center justify-center h-full gap-6 p-8 overflow-y-auto">
       <div className="text-center">
@@ -436,10 +438,10 @@ function WindowsZadig({ deviceType, onNext }) {
           <div >
             <p className="mb-2">Fill in the form:</p>
             <ul className="list-none space-y-1 ml-2 mb-2">
-              <li><span className="text-gray-500 mr-2">a.</span>Name: <code className="bg-gray-200 px-1 rounded">{deviceType === DeviceType.COMMA_4 ? 'comma four' : 'comma 3/3X'}</code></li>
+              <li><span className="text-gray-500 mr-2">a.</span>Name: <code className="bg-gray-200 px-1 rounded">{isCommaFour ? 'comma four' : 'comma 3/3X'}</code></li>
               <li><span className="text-gray-500 mr-2">b.</span>USB ID: <code className="bg-gray-200 px-1 rounded">{vendorId}</code> and <code className="bg-gray-200 px-1 rounded">{PRODUCT_ID}</code></li>
             </ul>
-            <img src={zadigForm} alt="Zadig Form" className="rounded-lg border border-gray-300" width={460} />
+            <img src={isCommaFour ? zadigFormFour : zadigFormThree} alt={`Zadig form with USB ID ${vendorId} ${PRODUCT_ID}`} className="rounded-lg border border-gray-300" width={460} />
           </div>
         </div>
 

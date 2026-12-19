@@ -4,9 +4,12 @@ import { beforeEach, expect, test, vi } from 'vitest'
 
 import Flash from './Flash'
 import catalog from '../agnos-catalog.json'
+import zadigFormThree from '../assets/zadig_form.png'
+import zadigFormFour from '../assets/zadig_form_four.png'
 
 // Fake device, downloads and telemetry so the wizard can run without hardware
 const fake = vi.hoisted(() => ({
+  isWindows: false,
   devices: 0, // flash managers created
   deviceType: 34, // comma four
   finishConnect: null,
@@ -52,13 +55,14 @@ vi.mock('../utils/image', async () => {
   }
   return { useImageManager }
 })
-vi.mock('../utils/platform', () => ({ isLinux: false, isWindows: false }))
+vi.mock('../utils/platform', () => ({ isLinux: false, get isWindows() { return fake.isWindows } }))
 vi.mock('../utils/manifest', async (importOriginal) => ({ ...await importOriginal(), getManifest: fake.getManifest }))
 vi.mock('../utils/fork', async (importOriginal) => ({ ...await importOriginal(), resolveFork: fake.resolveFork }))
 vi.mock('posthog-js', () => ({ default: { capture: vi.fn() } }))
 vi.mock('@sentry/react', () => ({ captureMessage: vi.fn() }))
 
 beforeEach(() => {
+  fake.isWindows = false
   fake.devices = 0
   fake.deviceType = 34
   fake.finishConnect = fake.failConnect = null
@@ -92,6 +96,19 @@ function pickAndContinue(device, version) {
   click('Next') // device picker
   click('Next') // connect instructions
 }
+
+test.each([
+  [/comma three/, '05C6', zadigFormThree],
+  [/comma four/, '3801', zadigFormFour],
+])('shows the matching Zadig instructions and screenshot for %s on Windows', async (device, vendorId, screenshot) => {
+  fake.isWindows = true
+  await openDevicePicker()
+  click(device)
+  click('Next')
+  expect(screen.getByText(vendorId)).toBeVisible()
+  expect(screen.getByText('9008')).toBeVisible()
+  expect(screen.getByRole('img', { name: /Zadig form/ })).toHaveAttribute('src', screenshot)
+})
 
 test('creates one flash manager per page load', async () => {
   await openDevicePicker(<StrictMode><Flash /></StrictMode>)
