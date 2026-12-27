@@ -462,7 +462,7 @@
       "devices": [
         "tizi"
       ],
-      "version": "18.4"
+      "version": null
     },
     {
       "fork": "sunnypilot",
@@ -472,7 +472,7 @@
       "devices": [
         "mici"
       ],
-      "version": "18.4"
+      "version": null
     },
     {
       "fork": "sunnypilot",
