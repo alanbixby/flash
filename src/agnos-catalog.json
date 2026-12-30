@@ -1,6 +1,16 @@
 {
   "nightly": [
     {
+      "version": "21",
+      "date": "2026-12-29",
+      "commit": "9a6f7ad53acb2f1968fad130cabd71f86c8a3cef",
+      "devices": [
+        "tizi",
+        "mici"
+      ],
+      "manifest": "https://raw.githubusercontent.com/commaai/openpilot/9a6f7ad53acb2f1968fad130cabd71f86c8a3cef/openpilot/common/hardware/comma/all-partitions.json"
+    },
+    {
       "version": "20.7",
       "date": "2026-12-02",
       "commit": "349446e176f4975fd5af0c13a596d08138b63064",
